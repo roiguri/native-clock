@@ -1,5 +1,16 @@
 package com.roiguri.burstalarm.model
 
+enum class TimeFormatMode(val label: String) {
+    SYSTEM("System"),
+    H12("12h"),
+    H24("24h");
+
+    companion object {
+        fun fromStored(value: String?): TimeFormatMode =
+            entries.find { it.name == value } ?: SYSTEM
+    }
+}
+
 enum class AlarmStatus {
     PENDING,
     RINGING,
@@ -20,9 +31,11 @@ data class AlarmCluster(
     val startTimeMinutes: Int,
     val intervalMinutes: Int,
     val isEnabled: Boolean = true,
-    val autoCancelRemaining: Boolean = true,
+    val autoCancelRemaining: Boolean = false,
+    val repeatDays: Set<Int> = emptySet(), // Calendar.SUNDAY(1)..Calendar.SATURDAY(7); empty = one-shot
     val isArchived: Boolean = false,
     val archiveReason: String? = null,
+    val label: String = "",
     val instances: List<AlarmInstance>,
     val createdAtMillis: Long = System.currentTimeMillis()
 ) {
@@ -39,23 +52,22 @@ data class BurstPreset(
     val startTimeMinutes: Int,
     val count: Int,
     val intervalMinutes: Int,
-    val isPinned: Boolean = false
+    val isPinned: Boolean = false,
+    val label: String = ""
 ) {
     val key: String get() = "$startTimeMinutes:$count:$intervalMinutes"
 }
 
 enum class DialGestureMode {
     IDLE,
-    TAP_CANDIDATE,
-    TANGENTIAL_SWEEP,
-    OUTER_5M,
-    OUTER_1M,
-    VERNIER_SWEEP
+    RING_5M,
+    BURST_SWEEP
 }
 
 data class DialState(
     val startMin: Int = 420,      // 07:00
     val durationMin: Int = 20,    // 07:00 -> 07:20 (5 alarms @ 5m)
     val intervalMin: Int = 5,
+    val label: String = "",
     val gesture: DialGestureMode = DialGestureMode.IDLE
 )

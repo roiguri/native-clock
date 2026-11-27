@@ -1,108 +1,338 @@
 package com.roiguri.burstalarm.ui.theme
 
+import android.content.Context
+import android.text.format.DateFormat
+import androidx.compose.foundation.isSystemInDarkTheme
+import com.roiguri.burstalarm.model.TimeFormatMode
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.Typography
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
-object BurstColors {
-    val WarmCanvas = Color(0xFFFAF8F4)
-    val SurfaceLowest = Color(0xFFFFFFFF)
-    val SurfaceLow = Color(0xFFF3F0EA)
-    val SurfaceContainer = Color(0xFFEFECE5)
-    val SurfaceHigh = Color(0xFFE7E2D8)
-    val Ink = Color(0xFF1C1B18)
-    val InkMuted = Color(0xFF756E64)
-    val InkSubtle = Color(0xFF9A9287)
+enum class AppThemeMode(val label: String) {
+    SYSTEM("System"),
+    LIGHT("Light"),
+    DARK("Dark");
 
-    val Terracotta = Color(0xFFD84315)
-    val TerracottaContainer = Color(0xFFFFE6D8)
-    val OnTerracottaContainer = Color(0xFF9A3412)
-
-    val PrecisionCyan = Color(0xFF0891B2)
-    val PrecisionCyanContainer = Color(0xFFCFFAFE)
-
-    val CascadeTeal = Color(0xFF0F766E)
-    val DayArcTint = Color(0x2EF59E0B)
-    val NightArcTint = Color(0x244F46E5)
-    val TrackBase = Color(0xFFECE7DF)
+    companion object {
+        fun fromStored(value: String?): AppThemeMode =
+            entries.find { it.name == value } ?: SYSTEM
+    }
 }
 
-private val BurstExpressiveLightColors = lightColorScheme(
-    primary = BurstColors.Terracotta,
-    onPrimary = Color.White,
-    primaryContainer = BurstColors.TerracottaContainer,
-    onPrimaryContainer = BurstColors.OnTerracottaContainer,
-    secondary = BurstColors.PrecisionCyan,
-    onSecondary = Color.White,
-    secondaryContainer = BurstColors.TerracottaContainer,
-    onSecondaryContainer = BurstColors.OnTerracottaContainer,
-    tertiary = BurstColors.CascadeTeal,
-    onTertiary = Color.White,
-    background = BurstColors.WarmCanvas,
-    onBackground = BurstColors.Ink,
-    surface = BurstColors.WarmCanvas,
-    onSurface = BurstColors.Ink,
-    surfaceVariant = BurstColors.SurfaceContainer,
-    onSurfaceVariant = BurstColors.InkMuted,
-    surfaceContainerLowest = BurstColors.SurfaceLowest,
-    surfaceContainerLow = BurstColors.SurfaceLow,
-    surfaceContainer = BurstColors.SurfaceContainer,
-    surfaceContainerHigh = BurstColors.SurfaceHigh,
-    outlineVariant = Color(0xFFEAE5DC)
+@Immutable
+data class BurstPalette(
+    val surface: Color,
+    val surfaceLowest: Color,
+    val surfaceLow: Color,
+    val surfaceContainer: Color,
+    val surfaceHigh: Color,
+    val surfaceHighest: Color,
+    val surfaceDim: Color,
+    val onSurface: Color,
+    val onSurfaceVariant: Color,
+    val outline: Color,
+    val outlineVariant: Color,
+    val subtleHairline: Color,
+    val primary: Color,
+    val primaryContainer: Color,
+    val primaryFixed: Color,
+    val primaryFixedDim: Color,
+    val onPrimaryFixed: Color,
+    val onPrimaryFixedVariant: Color,
+    val secondary: Color,
+    val secondaryContainer: Color,
+    val onSecondaryContainer: Color,
+    val secondaryFixed: Color,
+    val onSecondaryFixed: Color,
+    val onSecondaryFixedVariant: Color,
+    val tertiary: Color,
+    val tertiaryContainer: Color,
+    val tertiaryFixed: Color,
+    val onTertiaryFixed: Color,
+    val onTertiaryFixedVariant: Color,
+    val emeraldTint: Color,
+    val emeraldBorder: Color,
+    val emeraldInk: Color,
+    val emeraldIcon: Color,
+    val dialNightTrack: Color,
+    val dialDayTrack: Color
 )
 
-private val BurstTypography = Typography(
+private val LightBurstPalette = BurstPalette(
+    surface = Color(0xFFFAF9F7),
+    surfaceLowest = Color(0xFFFFFFFF),
+    surfaceLow = Color(0xFFF4F3F1),
+    surfaceContainer = Color(0xFFEFEEEC),
+    surfaceHigh = Color(0xFFE9E8E6),
+    surfaceHighest = Color(0xFFE3E2E0),
+    surfaceDim = Color(0xFFDADAD8),
+    onSurface = Color(0xFF1A1C1B),
+    onSurfaceVariant = Color(0xFF5B4139),
+    outline = Color(0xFF8F7068),
+    outlineVariant = Color(0xFFE4BEB4),
+    subtleHairline = Color(0xFFECE9E2),
+    primary = Color(0xFFAC2D00),
+    primaryContainer = Color(0xFFD53E0B),
+    primaryFixed = Color(0xFFFFDBD1),
+    primaryFixedDim = Color(0xFFFFB5A0),
+    onPrimaryFixed = Color(0xFF3B0900),
+    onPrimaryFixedVariant = Color(0xFF872100),
+    secondary = Color(0xFF805600),
+    secondaryContainer = Color(0xFFFDBA49),
+    onSecondaryContainer = Color(0xFF704B00),
+    secondaryFixed = Color(0xFFFFDDAF),
+    onSecondaryFixed = Color(0xFF281800),
+    onSecondaryFixedVariant = Color(0xFF614000),
+    tertiary = Color(0xFF336273),
+    tertiaryContainer = Color(0xFF4C7B8D),
+    tertiaryFixed = Color(0xFFBAEAFE),
+    onTertiaryFixed = Color(0xFF001F29),
+    onTertiaryFixedVariant = Color(0xFF1A4C5D),
+    emeraldTint = Color(0xFFECFDF5),
+    emeraldBorder = Color(0xFFA7F3D0),
+    emeraldInk = Color(0xFF065F46),
+    emeraldIcon = Color(0xFF059669),
+    dialNightTrack = Color(0xFFE3E2E0),
+    dialDayTrack = Color(0xFFFFDDAF)
+)
+
+private val DarkBurstPalette = BurstPalette(
+    surface = Color(0xFF141312),
+    surfaceLowest = Color(0xFF1E1C1A),
+    surfaceLow = Color(0xFF252220),
+    surfaceContainer = Color(0xFF2B2826),
+    surfaceHigh = Color(0xFF332F2C),
+    surfaceHighest = Color(0xFF3D3835),
+    surfaceDim = Color(0xFF4E4844),
+    onSurface = Color(0xFFF3EFEA),
+    onSurfaceVariant = Color(0xFFCBBDB6),
+    outline = Color(0xFF9E8D85),
+    outlineVariant = Color(0xFF4E3F39),
+    subtleHairline = Color(0xFF2F2B28),
+    primary = Color(0xFFE04819),
+    primaryContainer = Color(0xFFFF6E40),
+    primaryFixed = Color(0xFF4A1B0D),
+    primaryFixedDim = Color(0xFF6B2611),
+    onPrimaryFixed = Color(0xFFFFDBD1),
+    onPrimaryFixedVariant = Color(0xFFFFB5A0),
+    secondary = Color(0xFFFFB948),
+    secondaryContainer = Color(0xFFC4841D),
+    onSecondaryContainer = Color(0xFFFFE5B8),
+    secondaryFixed = Color(0xFF3F2D0E),
+    onSecondaryFixed = Color(0xFFFFDDAF),
+    onSecondaryFixedVariant = Color(0xFFE6BE7E),
+    tertiary = Color(0xFF6BC2DF),
+    tertiaryContainer = Color(0xFF265061),
+    tertiaryFixed = Color(0xFF1B3A47),
+    onTertiaryFixed = Color(0xFFBAEAFE),
+    onTertiaryFixedVariant = Color(0xFF8CD4ED),
+    emeraldTint = Color(0xFF0F2E22),
+    emeraldBorder = Color(0xFF1F5C44),
+    emeraldInk = Color(0xFF6EE7B7),
+    emeraldIcon = Color(0xFF34D399),
+    dialNightTrack = Color(0xFF3D3835),
+    dialDayTrack = Color(0xFF3F2D0E)
+)
+
+private val LocalBurstPalette = staticCompositionLocalOf { LightBurstPalette }
+val LocalIs24Hour = staticCompositionLocalOf { true }
+
+fun resolveIs24Hour(mode: TimeFormatMode, context: Context): Boolean = when (mode) {
+    TimeFormatMode.SYSTEM -> DateFormat.is24HourFormat(context)
+    TimeFormatMode.H12 -> false
+    TimeFormatMode.H24 -> true
+}
+
+/**
+ * Stitch "Horological Expressive" Design System Tokens.
+ * Resolves dynamically against the active Light or Dark [BurstPalette].
+ */
+object BurstColors {
+    val Surface: Color @Composable @ReadOnlyComposable get() = LocalBurstPalette.current.surface
+    val SurfaceLowest: Color @Composable @ReadOnlyComposable get() = LocalBurstPalette.current.surfaceLowest
+    val SurfaceLow: Color @Composable @ReadOnlyComposable get() = LocalBurstPalette.current.surfaceLow
+    val SurfaceContainer: Color @Composable @ReadOnlyComposable get() = LocalBurstPalette.current.surfaceContainer
+    val SurfaceHigh: Color @Composable @ReadOnlyComposable get() = LocalBurstPalette.current.surfaceHigh
+    val SurfaceHighest: Color @Composable @ReadOnlyComposable get() = LocalBurstPalette.current.surfaceHighest
+    val SurfaceDim: Color @Composable @ReadOnlyComposable get() = LocalBurstPalette.current.surfaceDim
+
+    val OnSurface: Color @Composable @ReadOnlyComposable get() = LocalBurstPalette.current.onSurface
+    val OnSurfaceVariant: Color @Composable @ReadOnlyComposable get() = LocalBurstPalette.current.onSurfaceVariant
+    val Outline: Color @Composable @ReadOnlyComposable get() = LocalBurstPalette.current.outline
+    val OutlineVariant: Color @Composable @ReadOnlyComposable get() = LocalBurstPalette.current.outlineVariant
+    val SubtleHairline: Color @Composable @ReadOnlyComposable get() = LocalBurstPalette.current.subtleHairline
+
+    val Primary: Color @Composable @ReadOnlyComposable get() = LocalBurstPalette.current.primary
+    val PrimaryContainer: Color @Composable @ReadOnlyComposable get() = LocalBurstPalette.current.primaryContainer
+    val PrimaryFixed: Color @Composable @ReadOnlyComposable get() = LocalBurstPalette.current.primaryFixed
+    val PrimaryFixedDim: Color @Composable @ReadOnlyComposable get() = LocalBurstPalette.current.primaryFixedDim
+    val OnPrimaryFixed: Color @Composable @ReadOnlyComposable get() = LocalBurstPalette.current.onPrimaryFixed
+    val OnPrimaryFixedVariant: Color @Composable @ReadOnlyComposable get() = LocalBurstPalette.current.onPrimaryFixedVariant
+
+    val Secondary: Color @Composable @ReadOnlyComposable get() = LocalBurstPalette.current.secondary
+    val SecondaryContainer: Color @Composable @ReadOnlyComposable get() = LocalBurstPalette.current.secondaryContainer
+    val OnSecondaryContainer: Color @Composable @ReadOnlyComposable get() = LocalBurstPalette.current.onSecondaryContainer
+    val SecondaryFixed: Color @Composable @ReadOnlyComposable get() = LocalBurstPalette.current.secondaryFixed
+    val OnSecondaryFixed: Color @Composable @ReadOnlyComposable get() = LocalBurstPalette.current.onSecondaryFixed
+    val OnSecondaryFixedVariant: Color @Composable @ReadOnlyComposable get() = LocalBurstPalette.current.onSecondaryFixedVariant
+
+    val Tertiary: Color @Composable @ReadOnlyComposable get() = LocalBurstPalette.current.tertiary
+    val TertiaryContainer: Color @Composable @ReadOnlyComposable get() = LocalBurstPalette.current.tertiaryContainer
+    val TertiaryFixed: Color @Composable @ReadOnlyComposable get() = LocalBurstPalette.current.tertiaryFixed
+    val OnTertiaryFixed: Color @Composable @ReadOnlyComposable get() = LocalBurstPalette.current.onTertiaryFixed
+    val OnTertiaryFixedVariant: Color @Composable @ReadOnlyComposable get() = LocalBurstPalette.current.onTertiaryFixedVariant
+
+    val EmeraldTint: Color @Composable @ReadOnlyComposable get() = LocalBurstPalette.current.emeraldTint
+    val EmeraldBorder: Color @Composable @ReadOnlyComposable get() = LocalBurstPalette.current.emeraldBorder
+    val EmeraldInk: Color @Composable @ReadOnlyComposable get() = LocalBurstPalette.current.emeraldInk
+    val EmeraldIcon: Color @Composable @ReadOnlyComposable get() = LocalBurstPalette.current.emeraldIcon
+
+    val DialNightTrack: Color @Composable @ReadOnlyComposable get() = LocalBurstPalette.current.dialNightTrack
+    val DialDayTrack: Color @Composable @ReadOnlyComposable get() = LocalBurstPalette.current.dialDayTrack
+}
+
+private val HorologicalExpressiveLightColors = lightColorScheme(
+    primary = LightBurstPalette.primary,
+    onPrimary = Color.White,
+    primaryContainer = LightBurstPalette.primaryContainer,
+    onPrimaryContainer = Color(0xFFFFFBFF),
+    secondary = LightBurstPalette.secondary,
+    onSecondary = Color.White,
+    secondaryContainer = LightBurstPalette.secondaryContainer,
+    onSecondaryContainer = LightBurstPalette.onSecondaryContainer,
+    tertiary = LightBurstPalette.tertiary,
+    onTertiary = Color.White,
+    tertiaryContainer = LightBurstPalette.tertiaryContainer,
+    onTertiaryContainer = Color(0xFFFAFDFF),
+    background = LightBurstPalette.surface,
+    onBackground = LightBurstPalette.onSurface,
+    surface = LightBurstPalette.surface,
+    onSurface = LightBurstPalette.onSurface,
+    surfaceVariant = LightBurstPalette.surfaceHighest,
+    onSurfaceVariant = LightBurstPalette.onSurfaceVariant,
+    surfaceContainerLowest = LightBurstPalette.surfaceLowest,
+    surfaceContainerLow = LightBurstPalette.surfaceLow,
+    surfaceContainer = LightBurstPalette.surfaceContainer,
+    surfaceContainerHigh = LightBurstPalette.surfaceHigh,
+    surfaceContainerHighest = LightBurstPalette.surfaceHighest,
+    outline = LightBurstPalette.outline,
+    outlineVariant = LightBurstPalette.outlineVariant
+)
+
+private val HorologicalExpressiveDarkColors = darkColorScheme(
+    primary = DarkBurstPalette.primary,
+    onPrimary = Color.White,
+    primaryContainer = DarkBurstPalette.primaryContainer,
+    onPrimaryContainer = Color(0xFF1A0600),
+    secondary = DarkBurstPalette.secondary,
+    onSecondary = Color(0xFF281800),
+    secondaryContainer = DarkBurstPalette.secondaryContainer,
+    onSecondaryContainer = DarkBurstPalette.onSecondaryContainer,
+    tertiary = DarkBurstPalette.tertiary,
+    onTertiary = Color(0xFF001F29),
+    tertiaryContainer = DarkBurstPalette.tertiaryContainer,
+    onTertiaryContainer = DarkBurstPalette.onTertiaryFixed,
+    background = DarkBurstPalette.surface,
+    onBackground = DarkBurstPalette.onSurface,
+    surface = DarkBurstPalette.surface,
+    onSurface = DarkBurstPalette.onSurface,
+    surfaceVariant = DarkBurstPalette.surfaceHighest,
+    onSurfaceVariant = DarkBurstPalette.onSurfaceVariant,
+    surfaceContainerLowest = DarkBurstPalette.surfaceLowest,
+    surfaceContainerLow = DarkBurstPalette.surfaceLow,
+    surfaceContainer = DarkBurstPalette.surfaceContainer,
+    surfaceContainerHigh = DarkBurstPalette.surfaceHigh,
+    surfaceContainerHighest = DarkBurstPalette.surfaceHighest,
+    outline = DarkBurstPalette.outline,
+    outlineVariant = DarkBurstPalette.outlineVariant
+)
+
+private val HorologicalTypography = Typography(
     displayLarge = TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Black,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 64.sp,
-        lineHeight = 68.sp,
-        letterSpacing = (-2).sp,
+        lineHeight = 72.sp,
+        letterSpacing = (-2.5).sp,
+        fontFeatureSettings = "tnum"
+    ),
+    displaySmall = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 40.sp,
+        lineHeight = 44.sp,
+        letterSpacing = (-1.2).sp,
         fontFeatureSettings = "tnum"
     ),
     headlineMedium = TextStyle(
-        fontFamily = FontFamily.Monospace,
-        fontWeight = FontWeight.ExtraBold,
-        fontSize = 22.sp,
-        lineHeight = 26.sp,
-        letterSpacing = (-0.5).sp,
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 24.sp,
+        lineHeight = 32.sp,
+        letterSpacing = (-0.4).sp,
         fontFeatureSettings = "tnum"
     ),
     titleMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Bold,
-        fontSize = 16.sp,
-        lineHeight = 22.sp
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 18.sp,
+        lineHeight = 24.sp
     ),
     labelLarge = TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Bold,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 14.sp,
-        lineHeight = 20.sp
+        lineHeight = 18.sp,
+        fontFeatureSettings = "tnum"
     ),
     labelMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.SemiBold,
+        fontWeight = FontWeight.Medium,
         fontSize = 11.sp,
-        lineHeight = 16.sp
+        lineHeight = 14.sp,
+        fontFeatureSettings = "tnum"
     )
 )
 
+@Composable
+fun resolveDarkTheme(mode: AppThemeMode): Boolean = when (mode) {
+    AppThemeMode.SYSTEM -> isSystemInDarkTheme()
+    AppThemeMode.LIGHT -> false
+    AppThemeMode.DARK -> true
+}
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun BurstAlarmTheme(content: @Composable () -> Unit) {
-    MaterialExpressiveTheme(
-        colorScheme = BurstExpressiveLightColors,
-        motionScheme = MotionScheme.expressive(),
-        typography = BurstTypography,
-        content = content
-    )
+fun BurstAlarmTheme(
+    darkTheme: Boolean = isSystemInDarkTheme(),
+    is24Hour: Boolean = true,
+    content: @Composable () -> Unit
+) {
+    val palette = if (darkTheme) DarkBurstPalette else LightBurstPalette
+    val colorScheme = if (darkTheme) HorologicalExpressiveDarkColors else HorologicalExpressiveLightColors
+
+    CompositionLocalProvider(
+        LocalBurstPalette provides palette,
+        LocalIs24Hour provides is24Hour
+    ) {
+        MaterialExpressiveTheme(
+            colorScheme = colorScheme,
+            motionScheme = MotionScheme.expressive(),
+            typography = HorologicalTypography,
+            content = content
+        )
+    }
 }

@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Subtle full outer ring -->
+    <path
+        android:pathData="M54,27 A27,27 0 1,1 53.99,27 Z"
+        android:strokeWidth="2.8"
+        android:strokeAlpha="0.38"
+        android:strokeColor="#FFFFFF" />
+
+    <!-- Subtle inner PM ring -->
+    <path
+        android:pathData="M54,35.5 A18.5,18.5 0 1,1 53.99,35.5 Z"
+        android:strokeWidth="1.8"
+        android:strokeAlpha="0.28"
+        android:strokeColor="#FFFFFF" />
+
+    <!-- Bold Burst Arc -->
+    <path
+        android:pathData="M34.91,34.91 A27,27 0 0,1 81,54"
+        android:strokeWidth="6.8"
+        android:strokeLineCap="round"
+        android:strokeColor="#FFFFFF" />
+
+    <!-- Clock Hand & Center Hub -->
+    <path
+        android:pathData="M54,54 L41.5,41.5"
+        android:strokeWidth="3.4"
+        android:strokeLineCap="round"
+        android:strokeColor="#FFFFFF" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,49.8 A4.2,4.2 0 1,1 53.99,49.8 Z" />
+</vector>

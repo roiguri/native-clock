@@ -1,39 +1,69 @@
 package com.roiguri.burstalarm.ui.alarms
 
 import android.graphics.Paint
+import android.graphics.Typeface
+import android.os.Build
+import android.view.HapticFeedbackConstants
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AlarmOn
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -42,34 +72,42 @@ import androidx.compose.ui.unit.sp
 import com.roiguri.burstalarm.model.DialGestureMode
 import com.roiguri.burstalarm.model.DialState
 import com.roiguri.burstalarm.ui.theme.BurstColors
+import com.roiguri.burstalarm.ui.theme.LocalIs24Hour
+import kotlinx.coroutines.launch
 import kotlin.math.PI
-import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
- * Minimalist 24-Hour Polar Dial with Two-Band Outward Radial Precision:
- * - Tap (< 12dp): Single alarm snapped to 5m
- * - Tangential Sweep (deltaTheta > 10deg): Sweeps a cluster arc spaced every intervalMinutes
- * - Outward Band 1: 5-minute 1:1 fast rotation (terracotta head, strictly collinear with center)
- * - Outward Band 2: Haptic detent + teal head for 1-minute precision (strictly collinear with center)
- * - Slide back onto main ring from either band: Locks exact start minute & sweeps burst clockwise
+ * Horological Expressive Single-Ring 12-Hour Polar Dial:
+ * - On the wide matte-recessed ring: drag in 5-minute detents to shift start time (crossing 12 flips AM ↔ PM).
+ * - Pull outward past the ring: locks start time & sweeps burst clockwise/counter-clockwise with tethered N× handle.
+ * - Center Hub: 2-segment AM/PM (or 00–11 / 12–23) toggle, hero time readout (tap for scroll/type picker),
+ *   end-time range subtitle, and Set/Update CTA.
  */
 @Composable
 fun PolarDial(
     dialState: DialState,
+    maxBurstAlarms: Int = 24,
+    isEditing: Boolean = false,
+    armConfirmationText: String? = null,
+    armFeedbackIsWarning: Boolean = false,
     onStateChange: (DialState) -> Unit,
-    onCycleInterval: () -> Unit,
+    onToggleAmPm: () -> Unit,
+    onArmDial: () -> Unit,
     modifier: Modifier = Modifier,
-    dialSize: Dp = 324.dp
+    dialSize: Dp = 356.dp
 ) {
-    val haptics = LocalHapticFeedback.current
+    val view = LocalView.current
     val density = LocalDensity.current
+    val is24Hour = LocalIs24Hour.current
 
     val currentDialState by rememberUpdatedState(dialState)
     val currentOnStateChange by rememberUpdatedState(onStateChange)
+    val currentMaxBurstAlarms by rememberUpdatedState(maxBurstAlarms)
 
     var pointerRadiusPx by remember { mutableFloatStateOf(0f) }
 
@@ -81,50 +119,139 @@ fun PolarDial(
         )
     }
 
-    val cardinalPaint = remember(density) {
-        Paint().apply {
-            isAntiAlias = true
-            color = BurstColors.InkSubtle.toArgb()
-            textSize = with(density) { 10.sp.toPx() }
-            textAlign = Paint.Align.CENTER
-            typeface = android.graphics.Typeface.create(
-                android.graphics.Typeface.MONOSPACE,
-                android.graphics.Typeface.BOLD
+    val isPmStart = PolarDialMath.mod1440(alarms.first()) >= 720
+    val isRingDrag = dialState.gesture == DialGestureMode.RING_5M
+    val isBurstSweep = dialState.gesture == DialGestureMode.BURST_SWEEP
+
+    // Expressive damped spring animation when preset/stepper/edit changes start or duration while idle
+    val visualStartMin12 = remember {
+        Animatable(((PolarDialMath.mod1440(dialState.startMin)) % 720).toFloat())
+    }
+    val visualDurationMin = remember {
+        Animatable(dialState.durationMin.toFloat())
+    }
+
+    LaunchedEffect(dialState.startMin, dialState.durationMin, dialState.gesture) {
+        val currentMod = ((visualStartMin12.value % 720f) + 720f) % 720f
+        val targetMod = (PolarDialMath.mod1440(dialState.startMin) % 720).toFloat()
+        var diff = targetMod - currentMod
+        if (diff > 360f) diff -= 720f
+        if (diff < -360f) diff += 720f
+        val targetContinuousStart = visualStartMin12.value + diff
+        val targetDuration = dialState.durationMin.toFloat()
+
+        if (dialState.gesture != DialGestureMode.IDLE) {
+            visualStartMin12.snapTo(targetContinuousStart)
+            visualDurationMin.snapTo(targetDuration)
+        } else {
+            val springSpec = spring<Float>(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = Spring.StiffnessMediumLow
             )
+            launch { visualStartMin12.animateTo(targetContinuousStart, springSpec) }
+            launch { visualDurationMin.animateTo(targetDuration, springSpec) }
         }
     }
 
-    val headLabelPaint = remember(density) {
+    val guideAlpha by animateFloatAsState(
+        targetValue = if (isBurstSweep) 1f else 0f,
+        animationSpec = tween(durationMillis = 160),
+        label = "guideAlpha"
+    )
+    val sweepGlowAlpha by animateFloatAsState(
+        targetValue = if (isBurstSweep) 0.28f else 0.12f,
+        animationSpec = spring(),
+        label = "sweepGlowAlpha"
+    )
+
+    val dialScale = (dialSize.value / 368f).coerceIn(0.72f, 1.0f)
+    val hubSize = (138f * dialScale).dp.coerceAtLeast(122.dp)
+
+    // Hoist theme colors outside Canvas DrawScope for dynamic Light/Dark support
+    val colorOnSurfaceVariant = BurstColors.OnSurfaceVariant
+    val colorSurfaceHighest = BurstColors.SurfaceHighest
+    val colorSurfaceHigh = BurstColors.SurfaceHigh
+    val colorOutline = BurstColors.Outline
+    val colorPrimary = BurstColors.Primary
+    val colorPrimaryContainer = BurstColors.PrimaryContainer
+    val colorSecondaryContainer = BurstColors.SecondaryContainer
+
+    val innerCardinalPaint = remember(density, dialScale, colorOnSurfaceVariant) {
+        Paint().apply {
+            isAntiAlias = true
+            color = colorOnSurfaceVariant.copy(alpha = 0.85f).toArgb()
+            textSize = with(density) { (11.5f * dialScale).coerceAtLeast(9.5f).sp.toPx() }
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            fontFeatureSettings = "tnum"
+        }
+    }
+
+    val headLabelPaint = remember(density, dialScale) {
         Paint().apply {
             isAntiAlias = true
             color = android.graphics.Color.WHITE
-            textSize = with(density) { 8.sp.toPx() }
+            textSize = with(density) { (9.5f * dialScale).coerceAtLeast(8.5f).sp.toPx() }
             textAlign = Paint.Align.CENTER
-            typeface = android.graphics.Typeface.create(
-                android.graphics.Typeface.MONOSPACE,
-                android.graphics.Typeface.BOLD
-            )
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            fontFeatureSettings = "tnum"
         }
+    }
+
+    val guideDashEffect = remember {
+        PathEffect.dashPathEffect(floatArrayOf(6f, 8f), 0f)
     }
 
     Box(
         modifier = modifier.size(dialSize),
         contentAlignment = Alignment.Center
     ) {
+        val dialA11yDescription = if (alarms.size > 1) {
+            "Alarm dial, ${PolarDialMath.formatTime(alarms.first(), is24Hour)}, ${alarms.size} alarms every ${dialState.intervalMin} minutes"
+        } else {
+            "Alarm dial, ${PolarDialMath.formatTime(alarms.first(), is24Hour)}, single alarm"
+        }
+
         Canvas(
             modifier = Modifier
                 .size(dialSize)
-                .pointerInput(Unit) {
+                .semantics {
+                    contentDescription = dialA11yDescription
+                    customActions = listOf(
+                        CustomAccessibilityAction("Earlier by 5 minutes") {
+                            onStateChange(dialState.copy(startMin = PolarDialMath.mod1440(dialState.startMin - 5)))
+                            true
+                        },
+                        CustomAccessibilityAction("Later by 5 minutes") {
+                            onStateChange(dialState.copy(startMin = PolarDialMath.mod1440(dialState.startMin + 5)))
+                            true
+                        },
+                        CustomAccessibilityAction("Add alarm to burst") {
+                            val maxDur = (maxBurstAlarms - 1).coerceAtLeast(0) * dialState.intervalMin
+                            val nextDur = (dialState.durationMin + dialState.intervalMin).coerceAtMost(maxDur)
+                            onStateChange(dialState.copy(durationMin = nextDur))
+                            true
+                        },
+                        CustomAccessibilityAction("Remove alarm from burst") {
+                            val nextDur = (dialState.durationMin - dialState.intervalMin).coerceAtLeast(0)
+                            onStateChange(dialState.copy(durationMin = nextDur))
+                            true
+                        }
+                    )
+                }
+                .pointerInput(dialScale, hubSize) {
                     val cx = size.width / 2f
                     val cy = size.height / 2f
-                    val ringR = with(density) { 96.dp.toPx() }
-                    val minHitR = with(density) { 58.dp.toPx() }
-                    val band1Enter = ringR + with(density) { 14.dp.toPx() }
-                    val band2Enter = ringR + with(density) { 38.dp.toPx() }
-                    val band2Hysteresis = with(density) { 4.dp.toPx() }
-                    val tapThresholdPx = with(density) { 12.dp.toPx() }
-                    val pullDeltaPx = with(density) { 14.dp.toPx() }
-                    val sweepReenterR = ringR + with(density) { 10.dp.toPx() }
+                    val ringR = with(density) { (118f * dialScale).dp.toPx() }
+                    val trackWidth = with(density) { (23f * dialScale).dp.toPx() }
+                    val hubRadiusPx = with(density) { hubSize.toPx() / 2f }
+                    val minHitR = hubRadiusPx + with(density) { 4.dp.toPx() }
+
+                    // Generous outward threshold + dwell guard so tangential thumb wobble never triggers burst accidentally
+                    val burstEnterR = ringR + trackWidth / 2f + with(density) { (26f * dialScale).dp.toPx() }
+                    val burstFastEnterR = burstEnterR + with(density) { (10f * dialScale).dp.toPx() }
+                    val burstExitR = ringR + trackWidth / 2f + with(density) { (15f * dialScale).dp.toPx() }
+                    val burstDwellMs = 95L
 
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
@@ -134,31 +261,66 @@ fun PolarDial(
                         if (r0 < minHitR) return@awaitEachGesture
 
                         down.consume()
+                        val stateAtDown = currentDialState
                         val angle0 = atan2(dy0.toDouble(), dx0.toDouble())
                         var lastAngle = angle0
-                        var cumAngle = 0.0
                         pointerRadiusPx = r0
 
-                        val rawMin0 = PolarDialMath.radiansToMinutes(angle0)
-                        val initialMode = when {
-                            r0 > band2Enter -> DialGestureMode.OUTER_1M
-                            r0 > band1Enter -> DialGestureMode.OUTER_5M
-                            else -> DialGestureMode.TAP_CANDIDATE
-                        }
-                        val initialStart = if (initialMode == DialGestureMode.OUTER_1M) {
-                            PolarDialMath.snapTo1Min(rawMin0)
+                        // Require clearly outside the track to start directly in burst sweep
+                        val initialMode = if (r0 > burstFastEnterR) {
+                            DialGestureMode.BURST_SWEEP
                         } else {
-                            PolarDialMath.snapTo5Min(rawMin0)
+                            DialGestureMode.RING_5M
                         }
 
-                        var working = currentDialState.copy(
-                            startMin = initialStart,
-                            durationMin = 0,
-                            gesture = initialMode
-                        )
-                        var lastAlarmCount = 1
+                        var anchorStartMin: Int
+                        var cumStartRad = 0.0
+                        var anchorDurationMin = stateAtDown.durationMin
+                        var cumBurstRad = 0.0
+                        var outwardSinceMs = -1L
+
+                        var working = if (initialMode == DialGestureMode.BURST_SWEEP) {
+                            anchorStartMin = PolarDialMath.mod1440(stateAtDown.startMin)
+                            stateAtDown.copy(gesture = DialGestureMode.BURST_SWEEP)
+                        } else {
+                            // Grabbing the Start handle preserves the burst; tapping elsewhere on the ring starts fresh (1 alarm)
+                            val startPos = Offset(
+                                cx + cos(minutesTo12hRadians(stateAtDown.startMin)).toFloat() * ringR,
+                                cy + sin(minutesTo12hRadians(stateAtDown.startMin)).toFloat() * ringR
+                            )
+                            val distToStart = hypot(down.position.x - startPos.x, down.position.y - startPos.y)
+                            val grabbedStartHandle = distToStart <= with(density) { 30.dp.toPx() }
+                            if (grabbedStartHandle) {
+                                anchorStartMin = PolarDialMath.mod1440(stateAtDown.startMin)
+                                stateAtDown.copy(gesture = DialGestureMode.RING_5M)
+                            } else {
+                                val halfDayOffset = if (PolarDialMath.mod1440(stateAtDown.startMin) >= 720) 720 else 0
+                                val snappedStart = PolarDialMath.mod1440(
+                                    halfDayOffset + snap12hTo5Min(radiansTo12hMinutes(angle0))
+                                )
+                                anchorStartMin = snappedStart
+                                anchorDurationMin = 0
+                                stateAtDown.copy(
+                                    startMin = snappedStart,
+                                    durationMin = 0,
+                                    gesture = DialGestureMode.RING_5M
+                                )
+                            }
+                        }
+
+                        var lastAlarmCount = PolarDialMath.computeClusterAlarms(
+                            working.startMin,
+                            working.durationMin,
+                            working.intervalMin
+                        ).size
                         currentOnStateChange(working)
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        view.performHapticFeedback(
+                            if (initialMode == DialGestureMode.BURST_SWEEP) {
+                                HapticFeedbackConstants.LONG_PRESS
+                            } else {
+                                HapticFeedbackConstants.CLOCK_TICK
+                            }
+                        )
 
                         while (true) {
                             val event = awaitPointerEvent()
@@ -175,97 +337,74 @@ fun PolarDial(
                             val angle = atan2(dy.toDouble(), dx.toDouble())
                             pointerRadiusPx = r
 
-                            val disp = hypot(
-                                change.position.x - down.position.x,
-                                change.position.y - down.position.y
-                            )
-                            val deltaR = r - r0
-                            cumAngle += PolarDialMath.shortestAngleDelta(lastAngle, angle)
+                            val stepRad = PolarDialMath.shortestAngleDelta(lastAngle, angle)
                             lastAngle = angle
-                            val absDeg = abs(cumAngle * 180.0 / PI)
 
                             var mode = working.gesture
 
-                            // 1. Disambiguate from TAP_CANDIDATE
-                            if (mode == DialGestureMode.TAP_CANDIDATE) {
-                                if (r > band1Enter && deltaR > pullDeltaPx && absDeg <= 14.0) {
-                                    mode = if (r > band2Enter) {
-                                        DialGestureMode.OUTER_1M
+                            when (mode) {
+                                DialGestureMode.RING_5M -> {
+                                    val shouldEnterBurst = when {
+                                        r > burstFastEnterR -> true
+                                        r > burstEnterR -> {
+                                            if (outwardSinceMs < 0L) outwardSinceMs = change.uptimeMillis
+                                            (change.uptimeMillis - outwardSinceMs) >= burstDwellMs
+                                        }
+                                        else -> {
+                                            outwardSinceMs = -1L
+                                            false
+                                        }
+                                    }
+                                    if (shouldEnterBurst) {
+                                        mode = DialGestureMode.BURST_SWEEP
+                                        anchorDurationMin = working.durationMin
+                                        cumBurstRad = 0.0
+                                        outwardSinceMs = -1L
+                                        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                                     } else {
-                                        DialGestureMode.OUTER_5M
-                                    }
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                } else if (absDeg > 10.0 && disp >= tapThresholdPx) {
-                                    mode = DialGestureMode.TANGENTIAL_SWEEP
-                                }
-                            }
-
-                            // 2. Band 1: 5-minute snap
-                            if (mode == DialGestureMode.OUTER_5M) {
-                                when {
-                                    r > band2Enter -> {
-                                        mode = DialGestureMode.OUTER_1M
-                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    }
-                                    r <= sweepReenterR -> {
-                                        mode = DialGestureMode.VERNIER_SWEEP
-                                        cumAngle = 0.0
-                                        lastAngle = angle
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    }
-                                    else -> {
-                                        val snapped5 = PolarDialMath.snapTo5Min(
-                                            PolarDialMath.radiansToMinutes(angle)
-                                        )
-                                        if (snapped5 != working.startMin) {
-                                            working = working.copy(startMin = snapped5)
-                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        cumStartRad += stepRad
+                                        val delta5m = (((cumStartRad / (2.0 * PI)) * 720.0) / 5.0).roundToInt() * 5
+                                        val nextStart = PolarDialMath.mod1440(anchorStartMin + delta5m)
+                                        if (nextStart != working.startMin) {
+                                            working = working.copy(startMin = nextStart)
+                                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                                         }
                                     }
                                 }
-                            }
 
-                            // 3. Band 2: 1-minute precision
-                            if (mode == DialGestureMode.OUTER_1M) {
-                                when {
-                                    r <= sweepReenterR -> {
-                                        mode = DialGestureMode.VERNIER_SWEEP
-                                        cumAngle = 0.0
-                                        lastAngle = angle
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    }
-                                    r <= band2Enter - band2Hysteresis -> {
-                                        mode = DialGestureMode.OUTER_5M
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    }
-                                    else -> {
-                                        val exact1 = PolarDialMath.snapTo1Min(
-                                            PolarDialMath.radiansToMinutes(angle)
-                                        )
-                                        if (exact1 != working.startMin) {
-                                            working = working.copy(startMin = exact1)
-                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                DialGestureMode.BURST_SWEEP -> {
+                                    if (r <= burstExitR) {
+                                        mode = DialGestureMode.RING_5M
+                                        anchorStartMin = working.startMin
+                                        cumStartRad = 0.0
+                                        anchorDurationMin = 0
+                                        outwardSinceMs = -1L
+                                        working = working.copy(durationMin = 0)
+                                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                    } else {
+                                        val safeInterval = working.intervalMin.coerceAtLeast(1)
+                                        val maxDur = (currentMaxBurstAlarms - 1).coerceAtLeast(0) * safeInterval
+                                        val minCumRad = -(anchorDurationMin / 720.0) * (2.0 * PI)
+                                        val maxCumRad = ((maxDur - anchorDurationMin) / 720.0) * (2.0 * PI)
+                                        cumBurstRad = (cumBurstRad + stepRad).coerceIn(minCumRad, maxCumRad)
+
+                                        val rawDur = anchorDurationMin + (cumBurstRad / (2.0 * PI)) * 720.0
+                                        val snappedDur = ((rawDur / safeInterval).roundToInt() * safeInterval)
+                                            .coerceIn(0, maxDur)
+                                        val newCount = PolarDialMath.computeClusterAlarms(
+                                            working.startMin,
+                                            snappedDur,
+                                            safeInterval
+                                        ).size
+                                        if (snappedDur != working.durationMin || newCount != lastAlarmCount) {
+                                            lastAlarmCount = newCount
+                                            working = working.copy(durationMin = snappedDur)
+                                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                                         }
                                     }
                                 }
-                            }
 
-                            // 4. Tangential cluster sweep on main ring
-                            if (mode == DialGestureMode.TANGENTIAL_SWEEP || mode == DialGestureMode.VERNIER_SWEEP) {
-                                val newDur = PolarDialMath.sweptDurationMinutes(
-                                    cumAngle,
-                                    working.intervalMin
-                                )
-                                val newCount = PolarDialMath.computeClusterAlarms(
-                                    working.startMin,
-                                    newDur,
-                                    working.intervalMin
-                                ).size
-                                if (newCount != lastAlarmCount) {
-                                    lastAlarmCount = newCount
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                }
-                                working = working.copy(durationMin = newDur)
+                                else -> {}
                             }
 
                             working = working.copy(gesture = mode)
@@ -273,12 +412,7 @@ fun PolarDial(
                         }
 
                         // Gesture ended
-                        val finalState = if (working.gesture == DialGestureMode.TAP_CANDIDATE) {
-                            working.copy(durationMin = 0, gesture = DialGestureMode.IDLE)
-                        } else {
-                            working.copy(gesture = DialGestureMode.IDLE)
-                        }
-                        currentOnStateChange(finalState)
+                        currentOnStateChange(working.copy(gesture = DialGestureMode.IDLE))
                     }
                 }
         ) {
@@ -286,255 +420,389 @@ fun PolarDial(
             val cy = size.height / 2f
             val center = Offset(cx, cy)
 
-            val ringR = 96.dp.toPx()
-            val ringThickness = 22.dp.toPx()
-            val band1R = 122.dp.toPx()
-            val band2Enter = ringR + 38.dp.toPx()
-            val band2R = 146.dp.toPx()
-            val outerMaxR = 152.dp.toPx()
+            val ringR = (118f * dialScale).dp.toPx()
+            val trackWidth = (23f * dialScale).dp.toPx()
+            val hubRadiusPx = hubSize.toPx() / 2f
+            val burstGuideR = ringR + trackWidth / 2f + (32f * dialScale).dp.toPx()
+            val outerMaxR = (174f * dialScale).dp.toPx()
 
-            val isOuter5 = dialState.gesture == DialGestureMode.OUTER_5M
-            val isOuter1 = dialState.gesture == DialGestureMode.OUTER_1M
-            val isOuter = isOuter5 || isOuter1
-
-            // Subtle concentric precision guides while pulled outward
-            if (isOuter) {
-                drawCircle(
-                    color = if (isOuter5) BurstColors.Terracotta.copy(alpha = 0.20f) else BurstColors.Ink.copy(alpha = 0.07f),
-                    radius = band1R,
-                    center = center,
-                    style = Stroke(width = if (isOuter5) 2.dp.toPx() else 1.dp.toPx())
-                )
-                drawCircle(
-                    color = if (isOuter1) BurstColors.PrecisionCyan.copy(alpha = 0.24f) else BurstColors.PrecisionCyan.copy(alpha = 0.09f),
-                    radius = band2R,
-                    center = center,
-                    style = Stroke(width = if (isOuter1) 2.dp.toPx() else 1.dp.toPx())
-                )
-            }
-
-            // Crisp white inner disk
+            // 1. Subtle Outer Burst Guide Ring (faint cue at rest; brightens cleanly when pulled outward)
             drawCircle(
-                color = BurstColors.SurfaceLowest,
-                radius = ringR - ringThickness / 2f - 3.dp.toPx(),
-                center = center
-            )
-
-            // Base 24h ring track
-            drawCircle(
-                color = BurstColors.TrackBase,
-                radius = ringR,
+                color = colorPrimaryContainer.copy(alpha = 0.12f + 0.30f * guideAlpha),
+                radius = burstGuideR,
                 center = center,
-                style = Stroke(width = ringThickness)
+                style = Stroke(
+                    width = if (isBurstSweep) 2.dp.toPx() else 1.dp.toPx(),
+                    pathEffect = guideDashEffect
+                )
             )
 
-            val arcTopLeft = Offset(cx - ringR, cy - ringR)
-            val arcSize = Size(ringR * 2f, ringR * 2f)
-
-            // Night arc shading (20:00 -> 06:00 = 150 degrees)
-            drawArc(
-                color = BurstColors.NightArcTint,
-                startAngle = PolarDialMath.minutesToDegrees(1200),
-                sweepAngle = 150f,
-                useCenter = false,
-                topLeft = arcTopLeft,
-                size = arcSize,
-                style = Stroke(width = ringThickness)
-            )
-
-            // Day arc shading (06:00 -> 19:00 = 195 degrees)
-            drawArc(
-                color = BurstColors.DayArcTint,
-                startAngle = PolarDialMath.minutesToDegrees(360),
-                sweepAngle = 195f,
-                useCenter = false,
-                topLeft = arcTopLeft,
-                size = arcSize,
-                style = Stroke(width = ringThickness)
-            )
-
-            // 24h ticks & minimalist inner cardinal labels (00, 06, 12, 18)
-            for (h in 0 until 24) {
-                val ang = PolarDialMath.minutesToRadians(h * 60)
-                val isMajor = h % 6 == 0
-                val halfLen = if (isMajor) 6.dp.toPx() else 3.dp.toPx()
+            // 2. 60-Tick Chronograph Graduation Bezel just outside the track
+            val tickStartR = ringR + trackWidth / 2f + (3.5f * dialScale).dp.toPx()
+            for (m in 0 until 60) {
+                val ang = (m.toDouble() / 60.0) * (2.0 * PI) - (PI / 2.0)
                 val cosA = cos(ang).toFloat()
                 val sinA = sin(ang).toFloat()
+                val isCardinal = m % 15 == 0
+                val isHour = m % 5 == 0
 
+                val tickLen = when {
+                    isCardinal -> 7.5.dp.toPx()
+                    isHour -> 5.dp.toPx()
+                    else -> 2.5.dp.toPx()
+                } * dialScale
+                val strokeW = when {
+                    isCardinal -> 2.1.dp.toPx()
+                    isHour -> 1.4.dp.toPx()
+                    else -> 0.85.dp.toPx()
+                }
+                val tickAlpha = when {
+                    isCardinal -> 0.72f
+                    isHour -> 0.45f
+                    else -> 0.22f
+                }
                 drawLine(
-                    color = if (isMajor) BurstColors.Ink.copy(alpha = 0.35f) else BurstColors.Ink.copy(alpha = 0.10f),
-                    start = Offset(cx + cosA * (ringR - halfLen), cy + sinA * (ringR - halfLen)),
-                    end = Offset(cx + cosA * (ringR + halfLen), cy + sinA * (ringR + halfLen)),
-                    strokeWidth = if (isMajor) 1.8.dp.toPx() else 1.dp.toPx()
-                )
-
-                if (isMajor) {
-                    val labelR = ringR - ringThickness / 2f - 12.dp.toPx()
-                    val lx = cx + cosA * labelR
-                    val ly = cy + sinA * labelR + 3.5.dp.toPx()
-                    drawContext.canvas.nativeCanvas.drawText(
-                        "%02d".format(h),
-                        lx,
-                        ly,
-                        cardinalPaint
-                    )
-                }
-            }
-
-            // Active swept cluster arc wedge
-            val startAngRad = PolarDialMath.minutesToRadians(alarms.first())
-            val startDeg = PolarDialMath.minutesToDegrees(alarms.first())
-            val sweepDeg = (dialState.durationMin.toFloat() / PolarDialMath.MINUTES_PER_DAY) * 360f
-
-            if (alarms.size > 1) {
-                drawArc(
-                    color = BurstColors.Terracotta,
-                    startAngle = startDeg,
-                    sweepAngle = sweepDeg.coerceAtLeast(0.5f),
-                    useCenter = false,
-                    topLeft = arcTopLeft,
-                    size = arcSize,
-                    style = Stroke(width = ringThickness - 4.dp.toPx(), cap = StrokeCap.Round)
+                    color = colorOnSurfaceVariant.copy(alpha = tickAlpha),
+                    start = Offset(cx + cosA * tickStartR, cy + sinA * tickStartR),
+                    end = Offset(cx + cosA * (tickStartR + tickLen), cy + sinA * (tickStartR + tickLen)),
+                    strokeWidth = strokeW,
+                    cap = StrokeCap.Round
                 )
             }
 
-            // Discrete alarm marker dots along the ring
-            alarms.forEachIndexed { idx, min ->
-                val a = PolarDialMath.minutesToRadians(min)
-                val pos = Offset(cx + cos(a).toFloat() * ringR, cy + sin(a).toFloat() * ringR)
-                val isFirst = idx == 0
-                val isLast = idx == alarms.lastIndex
-                val dotR = when {
-                    isFirst -> 6.5.dp.toPx()
-                    isLast -> 4.8.dp.toPx()
-                    else -> 2.6.dp.toPx()
-                }
-                drawCircle(
-                    color = if (isFirst) Color.White else BurstColors.WarmCanvas,
-                    radius = dotR,
-                    center = pos
-                )
-                if (isFirst) {
-                    drawCircle(
-                        color = if (isOuter1) BurstColors.PrecisionCyan else BurstColors.Terracotta,
-                        radius = dotR,
-                        center = pos,
-                        style = Stroke(width = 2.6.dp.toPx())
-                    )
-                }
-            }
+            // 3. Single Wide Matte-Recessed 12-Hour Track
+            drawCircle(
+                color = colorSurfaceHighest,
+                radius = ringR,
+                center = center,
+                style = Stroke(width = trackWidth)
+            )
+            drawCircle(
+                color = colorSurfaceHigh,
+                radius = ringR,
+                center = center,
+                style = Stroke(width = (trackWidth - 3.dp.toPx()).coerceAtLeast(8.dp.toPx()))
+            )
+            drawCircle(
+                color = colorOutline.copy(alpha = 0.24f),
+                radius = ringR + trackWidth / 2f,
+                center = center,
+                style = Stroke(width = 1.dp.toPx())
+            )
+            drawCircle(
+                color = colorOutline.copy(alpha = 0.20f),
+                radius = ringR - trackWidth / 2f,
+                center = center,
+                style = Stroke(width = 1.dp.toPx())
+            )
 
-            // Strictly collinear radial dragging head (Band 1 = 5m terracotta, Band 2 = 1m teal)
-            if (isOuter) {
-                val bandColor = if (isOuter1) BurstColors.PrecisionCyan else BurstColors.Terracotta
-                val headR = if (isOuter1) {
-                    pointerRadiusPx.coerceIn(band2R - 4.dp.toPx(), outerMaxR)
+            // 4. Inner Bezel Cardinal Numerals
+            val numeralR = (ringR - trackWidth / 2f - (13f * dialScale).dp.toPx())
+                .coerceAtLeast(hubRadiusPx + (10.5f * dialScale).dp.toPx())
+            val numeralBaselineOffset = -(innerCardinalPaint.ascent() + innerCardinalPaint.descent()) / 2f
+            for (h in listOf(0, 3, 6, 9)) {
+                val ang = minutesTo12hRadians(h * 60)
+                val cosA = cos(ang).toFloat()
+                val sinA = sin(ang).toFloat()
+                val label = if (is24Hour) {
+                    if (isPmStart) (h + 12).toString() else if (h == 0) "00" else h.toString()
                 } else {
-                    pointerRadiusPx.coerceIn(band1R - 4.dp.toPx(), band2Enter - 2.dp.toPx())
+                    if (h == 0) "12" else h.toString()
                 }
+                drawContext.canvas.nativeCanvas.drawText(
+                    label,
+                    cx + cosA * numeralR,
+                    cy + sinA * numeralR + numeralBaselineOffset,
+                    innerCardinalPaint
+                )
+            }
 
-                // Fine 1-minute ticks around Band 2
-                if (isOuter1) {
-                    for (off in -10..10) {
-                        val ta = startAngRad + (off * 1.5 * PI) / 180.0
-                        val half = if (off % 5 == 0) 3.5.dp.toPx() else 2.dp.toPx()
-                        val ct = cos(ta).toFloat()
-                        val st = sin(ta).toFloat()
-                        drawLine(
-                            color = if (off == 0) BurstColors.PrecisionCyan else BurstColors.PrecisionCyan.copy(alpha = 0.40f),
-                            start = Offset(cx + ct * (band2R - half), cy + st * (band2R - half)),
-                            end = Offset(cx + ct * (band2R + half), cy + st * (band2R + half)),
-                            strokeWidth = if (off == 0) 2.dp.toPx() else 1.dp.toPx()
-                        )
-                    }
-                }
+            // 5. Active Burst Arc & Discrete Embedded Pips
+            val animStartMod = ((visualStartMin12.value % 720f) + 720f) % 720f
+            val animDurMin = visualDurationMin.value.coerceAtLeast(0f)
+            val startAngRad = (animStartMod.toDouble() / 720.0) * (2.0 * PI) - (PI / 2.0)
+            val startDeg = (animStartMod / 720f) * 360f - 90f
+            val sweepDeg = (animDurMin / 720f) * 360f
+            val endAngRad = startAngRad + (animDurMin.toDouble() / 720.0) * (2.0 * PI)
 
-                val cosS = cos(startAngRad).toFloat()
-                val sinS = sin(startAngRad).toFloat()
+            val arcStroke = (trackWidth - 4.dp.toPx()).coerceAtLeast(10.dp.toPx())
+            val activeTopLeft = Offset(cx - ringR, cy - ringR)
+            val activeSize = Size(ringR * 2f, ringR * 2f)
 
-                // Pure radial tether from main ring dot -> outer dragging head
-                drawLine(
-                    color = bandColor,
-                    start = Offset(cx + cosS * (ringR + 6.5.dp.toPx()), cy + sinS * (ringR + 6.5.dp.toPx())),
-                    end = Offset(cx + cosS * headR, cy + sinS * headR),
-                    strokeWidth = 2.dp.toPx()
+            val burstBrush = Brush.linearGradient(
+                colors = listOf(colorSecondaryContainer, colorPrimary),
+                start = Offset(cx - ringR, cy - ringR),
+                end = Offset(cx + ringR, cy + ringR)
+            )
+
+            if (animDurMin > 0.5f) {
+                drawArc(
+                    color = colorPrimary.copy(alpha = sweepGlowAlpha),
+                    startAngle = startDeg,
+                    sweepAngle = sweepDeg.coerceAtLeast(2f),
+                    useCenter = false,
+                    topLeft = activeTopLeft,
+                    size = activeSize,
+                    style = Stroke(width = arcStroke + 8.dp.toPx(), cap = StrokeCap.Round)
+                )
+                drawArc(
+                    brush = burstBrush,
+                    startAngle = startDeg,
+                    sweepAngle = sweepDeg.coerceAtLeast(2f),
+                    useCenter = false,
+                    topLeft = activeTopLeft,
+                    size = activeSize,
+                    style = Stroke(width = arcStroke, cap = StrokeCap.Round)
                 )
 
-                val headCenter = Offset(cx + cosS * headR, cy + sinS * headR)
-                drawCircle(color = bandColor, radius = 10.dp.toPx(), center = headCenter)
+                // Discrete burst pips inside the track (final pip highlighted in Dawn Amber)
+                val stepInt = dialState.intervalMin.coerceAtLeast(1)
+                var stepMin = stepInt
+                while (stepMin <= animDurMin + 0.5f) {
+                    val isLastPip = stepMin + stepInt > animDurMin + 0.5f
+                    val pipAng = startAngRad + (stepMin.toDouble() / 720.0) * (2.0 * PI)
+                    val pipPos = Offset(cx + cos(pipAng).toFloat() * ringR, cy + sin(pipAng).toFloat() * ringR)
+                    val pipR = (if (isLastPip) 4.6f else 3f) * dialScale
+                    drawCircle(
+                        color = if (isLastPip) colorSecondaryContainer else Color.White,
+                        radius = pipR.dp.toPx(),
+                        center = pipPos
+                    )
+                    drawCircle(
+                        color = colorPrimary,
+                        radius = pipR.dp.toPx(),
+                        center = pipPos,
+                        style = Stroke(width = if (isLastPip) 1.6.dp.toPx() else 1.2.dp.toPx())
+                    )
+                    stepMin += stepInt
+                }
+            }
+
+            // 6. Start Handle (clean Vermilion knob on the ring — zero overlap!)
+            val startPos = Offset(cx + cos(startAngRad).toFloat() * ringR, cy + sin(startAngRad).toFloat() * ringR)
+            val startR = ((if (isRingDrag) 13.5f else 12f) * dialScale).dp.toPx()
+            if (isRingDrag) {
+                drawCircle(
+                    color = colorPrimary.copy(alpha = 0.22f),
+                    radius = startR + 5.dp.toPx(),
+                    center = startPos
+                )
+            }
+            drawCircle(
+                color = Color(0x2B000000),
+                radius = startR + 1.5.dp.toPx(),
+                center = Offset(startPos.x, startPos.y + 1.5.dp.toPx())
+            )
+            drawCircle(color = colorPrimary, radius = startR, center = startPos)
+            drawCircle(
+                color = Color.White,
+                radius = startR,
+                center = startPos,
+                style = Stroke(width = 2.6.dp.toPx())
+            )
+            drawCircle(
+                color = Color.White,
+                radius = (2.8f * dialScale).dp.toPx(),
+                center = startPos
+            )
+
+            // 7. Outward Pull Burst Sweep Handle (appears cleanly outside the track while pulling out)
+            if (isBurstSweep) {
+                val cosE = cos(endAngRad).toFloat()
+                val sinE = sin(endAngRad).toFloat()
+                val headR = pointerRadiusPx.coerceIn(burstGuideR - 4.dp.toPx(), outerMaxR)
+
+                drawLine(
+                    color = colorPrimary,
+                    start = Offset(
+                        cx + cosE * (ringR + trackWidth / 2f + 2.dp.toPx()),
+                        cy + sinE * (ringR + trackWidth / 2f + 2.dp.toPx())
+                    ),
+                    end = Offset(cx + cosE * headR, cy + sinE * headR),
+                    strokeWidth = 2.2.dp.toPx(),
+                    cap = StrokeCap.Round
+                )
+
+                val headCenter = Offset(cx + cosE * headR, cy + sinE * headR)
+                val badgeR = (12f * dialScale).dp.toPx()
+                drawCircle(
+                    color = Color(0x24000000),
+                    radius = badgeR + 1.5.dp.toPx(),
+                    center = Offset(headCenter.x, headCenter.y + 1.5.dp.toPx())
+                )
+                drawCircle(color = colorPrimary, radius = badgeR, center = headCenter)
                 drawCircle(
                     color = Color.White,
-                    radius = 10.dp.toPx(),
+                    radius = badgeR,
                     center = headCenter,
-                    style = Stroke(width = 2.5.dp.toPx())
+                    style = Stroke(width = 2.2.dp.toPx())
                 )
+                val headBaseline = -(headLabelPaint.ascent() + headLabelPaint.descent()) / 2f
                 drawContext.canvas.nativeCanvas.drawText(
-                    if (isOuter1) "1m" else "5m",
+                    "${alarms.size}×",
                     headCenter.x,
-                    headCenter.y + 3.dp.toPx(),
+                    headCenter.y + headBaseline,
                     headLabelPaint
                 )
             }
         }
 
-        // Minimal Center Hub Readout + Tappable Interval Pill
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            val topLabel = when (dialState.gesture) {
-                DialGestureMode.OUTER_5M -> "5-min step"
-                DialGestureMode.OUTER_1M -> "1-min precision"
-                else -> PolarDialMath.periodLabel(alarms.first())
-            }
-            val topColor = when (dialState.gesture) {
-                DialGestureMode.OUTER_5M -> BurstColors.Terracotta
-                DialGestureMode.OUTER_1M -> BurstColors.PrecisionCyan
-                else -> BurstColors.InkSubtle
-            }
-            Text(
-                text = topLabel,
-                fontSize = 11.sp,
-                fontWeight = if (dialState.gesture == DialGestureMode.OUTER_5M || dialState.gesture == DialGestureMode.OUTER_1M) {
-                    FontWeight.Bold
-                } else {
-                    FontWeight.SemiBold
-                },
-                color = topColor
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = if (alarms.size > 1) {
-                    "${PolarDialMath.formatTime24h(alarms.first())} → ${PolarDialMath.formatTime24h(alarms.last())}"
-                } else {
-                    PolarDialMath.formatTime24h(alarms.first())
-                },
-                fontSize = 21.sp,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.ExtraBold,
-                letterSpacing = (-0.5).sp,
-                color = BurstColors.Ink
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = "${alarms.size} ${if (alarms.size == 1) "alarm" else "alarms"}",
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Medium,
-                color = BurstColors.InkMuted
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Box(
+        // Center Hub: 2-Segment AM/PM (or 00–11 / 12–23) Toggle, Hero Time, Range, & Set CTA
+        Column(
+            modifier = Modifier
+                .size(hubSize)
+                .shadow(
+                    elevation = 10.dp,
+                    shape = CircleShape,
+                    ambientColor = Color(0x121A1C1B),
+                    spotColor = Color(0x181A1C1B)
+                )
+                .clip(CircleShape)
+                .background(BurstColors.SurfaceLowest)
+                .border(1.2.dp, BurstColors.SurfaceHighest, CircleShape)
+                .padding(horizontal = 8.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            val noFontPad = remember { PlatformTextStyle(includeFontPadding = false) }
+            val firstHalfLabel = if (is24Hour) "00–11" else "AM"
+            val secondHalfLabel = if (is24Hour) "12–23" else "PM"
+
+            // Explicit 2-Segment Half-Day Toggle Pill (both halves always visible)
+            Row(
                 modifier = Modifier
                     .clip(CircleShape)
-                    .background(BurstColors.SurfaceContainer)
-                    .clickable(onClick = onCycleInterval)
-                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                    .background(BurstColors.SurfaceLow)
+                    .border(1.dp, BurstColors.SubtleHairline, CircleShape)
+                    .padding(2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
+                listOf(false to firstHalfLabel, true to secondHalfLabel).forEach { (pmFlag, text) ->
+                    val selected = isPmStart == pmFlag
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(if (selected) BurstColors.Primary else Color.Transparent)
+                            .clickable {
+                                if (!selected) {
+                                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                    onToggleAmPm()
+                                }
+                            }
+                            .padding(horizontal = if (is24Hour) 6.dp else 9.dp, vertical = 3.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = text,
+                            style = TextStyle(
+                                fontFamily = FontFamily.SansSerif,
+                                fontSize = if (is24Hour) 9.sp else 9.5.sp,
+                                lineHeight = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.4.sp,
+                                fontFeatureSettings = "tnum",
+                                platformStyle = noFontPad
+                            ),
+                            maxLines = 1,
+                            softWrap = false,
+                            color = if (selected) Color.White else BurstColors.OnSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Prominent Set / Update Pill CTA inside Hub
+            val setBg by animateColorAsState(
+                targetValue = when {
+                    armConfirmationText == null -> BurstColors.Primary
+                    armFeedbackIsWarning -> BurstColors.SurfaceHigh
+                    else -> BurstColors.Secondary
+                },
+                animationSpec = tween(200),
+                label = "hubSetBg"
+            )
+            val setFg = if (armConfirmationText != null && armFeedbackIsWarning) {
+                BurstColors.OnSurface
+            } else {
+                Color.White
+            }
+            val setLabel = when {
+                armConfirmationText == null -> {
+                    val verb = if (isEditing) "Update" else "Set"
+                    if (alarms.size > 1) "$verb ${alarms.size}×" else verb
+                }
+                armFeedbackIsWarning -> "Armed"
+                armConfirmationText == "Updated" -> "Updated!"
+                else -> "Set!"
+            }
+
+            Row(
+                modifier = Modifier
+                    .width(102.dp)
+                    .height(36.dp)
+                    .shadow(
+                        elevation = if (armConfirmationText != null && armFeedbackIsWarning) 0.dp else 4.dp,
+                        shape = CircleShape,
+                        ambientColor = Color(0x28AC2D00)
+                    )
+                    .clip(CircleShape)
+                    .background(setBg)
+                    .clickable {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                            view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                        } else {
+                            view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                        }
+                        onArmDial()
+                    },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally)
+            ) {
+                Icon(
+                    imageVector = when {
+                        armConfirmationText == null -> Icons.Rounded.AlarmOn
+                        armFeedbackIsWarning -> Icons.Rounded.Info
+                        else -> Icons.Rounded.Check
+                    },
+                    contentDescription = "Set alarm",
+                    tint = setFg,
+                    modifier = Modifier.size(15.dp)
+                )
                 Text(
-                    text = "${dialState.intervalMin}m",
-                    fontSize = 12.sp,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
-                    color = BurstColors.Ink
+                    text = setLabel,
+                    style = TextStyle(
+                        fontFamily = FontFamily.SansSerif,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.sp,
+                        fontFeatureSettings = "tnum",
+                        platformStyle = noFontPad
+                    ),
+                    maxLines = 1,
+                    softWrap = false,
+                    color = setFg
                 )
             }
         }
     }
+}
+
+private fun minutesTo12hRadians(minutes: Int): Double {
+    val m12 = PolarDialMath.mod1440(minutes) % 720
+    return (m12.toDouble() / 720.0) * (2.0 * PI) - (PI / 2.0)
+}
+
+private fun radiansTo12hMinutes(radians: Double): Double {
+    var a = radians + (PI / 2.0)
+    val twoPi = 2.0 * PI
+    while (a < 0.0) a += twoPi
+    while (a >= twoPi) a -= twoPi
+    return (a / twoPi) * 720.0
+}
+
+private fun snap12hTo5Min(raw12Min: Double): Int {
+    val snapped = ((raw12Min / 5.0).roundToInt() * 5) % 720
+    return if (snapped < 0) snapped + 720 else snapped
 }

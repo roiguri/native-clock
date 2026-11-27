@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Outer AM Track (r = 27, center = 54,54) -->
+    <path
+        android:pathData="M54,27 A27,27 0 1,1 53.99,27 Z"
+        android:strokeWidth="4.2"
+        android:strokeColor="#3A332F" />
+
+    <!-- Inner PM Concentric Track (r = 18.5, center = 54,54) -->
+    <path
+        android:pathData="M54,35.5 A18.5,18.5 0 1,1 53.99,35.5 Z"
+        android:strokeWidth="2.0"
+        android:strokeColor="#2E2825" />
+
+    <!-- Subtle Cardinal Hour Ticks (12, 3, 6, 9) -->
+    <path
+        android:pathData="M54,23.5 L54,26.5 M81.5,54 L84.5,54 M54,81.5 L54,84.5 M23.5,54 L26.5,54"
+        android:strokeWidth="2.0"
+        android:strokeLineCap="round"
+        android:strokeColor="#736962" />
+
+    <!-- Hero Burst Arc: sweeps clockwise from ~10:30 (34.9,34.9) to ~3:00 (81,54) on r=27 -->
+    <path
+        android:pathData="M34.91,34.91 A27,27 0 0,1 81,54"
+        android:strokeWidth="6.8"
+        android:strokeLineCap="round">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:startX="34"
+                android:startY="32"
+                android:endX="82"
+                android:endY="56"
+                android:type="linear">
+                <item android:color="#FDBA49" android:offset="0.0" />
+                <item android:color="#E04612" android:offset="0.58" />
+                <item android:color="#AC2D00" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Minimalist Clock Hand pointing to Burst Start -->
+    <path
+        android:pathData="M54,54 L41.5,41.5"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:strokeColor="#FAF9F7" />
+
+    <!-- Center Porcelain Hub -->
+    <path
+        android:fillColor="#FAF9F7"
+        android:pathData="M54,49.8 A4.2,4.2 0 1,1 53.99,49.8 Z" />
+    <path
+        android:fillColor="#E04612"
+        android:pathData="M54,52 A2,2 0 1,1 53.99,52 Z" />
+
+    <!-- Tactile Start Knob at 10:30 (34.91, 34.91) -->
+    <path
+        android:fillColor="#FAF9F7"
+        android:pathData="M34.91,30.31 A4.6,4.6 0 1,1 34.90,30.31 Z" />
+    <path
+        android:fillColor="#E04612"
+        android:pathData="M34.91,32.11 A2.8,2.8 0 1,1 34.90,32.11 Z" />
+
+    <!-- Discrete Burst Pips along the Arc (12:00, 1:30, 3:00) -->
+    <!-- 12:00 (54, 27) -->
+    <path
+        android:fillColor="#FAF9F7"
+        android:pathData="M54,24.8 A2.2,2.2 0 1,1 53.99,24.8 Z" />
+    <!-- 1:30 (73.09, 34.91) -->
+    <path
+        android:fillColor="#FAF9F7"
+        android:pathData="M73.09,32.71 A2.2,2.2 0 1,1 73.08,32.71 Z" />
+    <!-- 3:00 End Pip (81, 54) -->
+    <path
+        android:fillColor="#FDBA49"
+        android:pathData="M81,51.2 A2.8,2.8 0 1,1 80.99,51.2 Z" />
+</vector>
