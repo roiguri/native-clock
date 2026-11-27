@@ -72,6 +72,7 @@ import com.roiguri.burstalarm.ui.alarms.AlarmsScreen
 import com.roiguri.burstalarm.ui.alarms.BurstsSheet
 import com.roiguri.burstalarm.ui.alarms.PolarDialMath
 import com.roiguri.burstalarm.ui.alarms.PresetsSheet
+import com.roiguri.burstalarm.ui.alarms.SettingsSheet
 import com.roiguri.burstalarm.ui.theme.AppThemeMode
 import com.roiguri.burstalarm.ui.theme.BurstAlarmTheme
 import com.roiguri.burstalarm.ui.theme.BurstColors
@@ -538,12 +539,13 @@ fun BurstApp(
     }
 
     if (showDialSettingsSheet) {
-        DialSettingsSheet(
+        SettingsSheet(
             showImUpButton = showImUpButton,
             maxBurstAlarms = maxBurstAlarms,
             themeMode = prefs.themeMode,
             timeFormatMode = prefs.timeFormatMode,
             alarmSoundTitle = prefs.alarmSoundTitle,
+            permissionStatus = permissionStatus,
             onToggleShowImUpButton = { viewModel.setShowImUpButton(it) },
             onSelectMaxBurstAlarms = { newMax ->
                 viewModel.setMaxBurstAlarms(newMax)
@@ -567,6 +569,24 @@ fun BurstApp(
                     putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, existingUri)
                 }
                 runCatching { ringtonePickerLauncher.launch(pickerIntent) }
+            },
+            onFixPermission = {
+                when {
+                    !permissionStatus.notificationsGranted -> {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasRequestedNotifRuntime) {
+                            hasRequestedNotifRuntime = true
+                            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        } else {
+                            AlarmPermissionHelper.openNotificationSettings(context)
+                        }
+                    }
+                    !permissionStatus.exactAlarmGranted -> {
+                        AlarmPermissionHelper.openExactAlarmSettings(context)
+                    }
+                    !permissionStatus.fullScreenIntentGranted -> {
+                        AlarmPermissionHelper.openFullScreenIntentSettings(context)
+                    }
+                }
             },
             onDismiss = { showDialSettingsSheet = false }
         )
@@ -780,285 +800,6 @@ private fun OverlapConflictSheet(
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
                     color = BurstColors.OnSurfaceVariant
-                )
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun DialSettingsSheet(
-    showImUpButton: Boolean,
-    maxBurstAlarms: Int,
-    themeMode: AppThemeMode,
-    timeFormatMode: TimeFormatMode,
-    alarmSoundTitle: String,
-    onToggleShowImUpButton: (Boolean) -> Unit,
-    onSelectMaxBurstAlarms: (Int) -> Unit,
-    onSelectThemeMode: (AppThemeMode) -> Unit,
-    onSelectTimeFormatMode: (TimeFormatMode) -> Unit,
-    onPickAlarmSound: () -> Unit,
-    onDismiss: () -> Unit
-) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = BurstColors.Surface,
-        shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 36.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Dial Settings",
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = BurstColors.OnSurface
-                )
-                Box(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(BurstColors.SurfaceHigh)
-                        .clickable(onClick = onDismiss)
-                        .padding(horizontal = 16.dp, vertical = 7.dp)
-                ) {
-                    Text(
-                        text = "Done",
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = BurstColors.OnSurface
-                    )
-                }
-            }
-
-            // Optional "I'm Up" Cascade button on Ringing screen (default OFF)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(BurstColors.SurfaceLowest)
-                    .border(1.dp, BurstColors.SubtleHairline, RoundedCornerShape(24.dp))
-                    .padding(18.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(end = 12.dp)
-                ) {
-                    Text(
-                        text = "\"I'm Up\" Cascade Button",
-                        fontSize = 15.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = BurstColors.OnSurface
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "Show a dedicated 'I'm Up · Cancel Remaining' button on the ringing screen.",
-                        fontSize = 12.5.sp,
-                        lineHeight = 17.sp,
-                        color = BurstColors.OnSurfaceVariant
-                    )
-                }
-                Switch(
-                    checked = showImUpButton,
-                    onCheckedChange = onToggleShowImUpButton,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = Color.White,
-                        checkedTrackColor = BurstColors.Primary,
-                        uncheckedThumbColor = Color.White,
-                        uncheckedTrackColor = BurstColors.SurfaceHighest,
-                        uncheckedBorderColor = Color.Transparent
-                    )
-                )
-            }
-
-            // T3: Configurable Max Burst Limit
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(BurstColors.SurfaceLowest)
-                    .border(1.dp, BurstColors.SubtleHairline, RoundedCornerShape(24.dp))
-                    .padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text(
-                    text = "Max Burst Alarms",
-                    fontSize = 15.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = BurstColors.OnSurface
-                )
-                Text(
-                    text = "Maximum alarms you can sweep in a single burst.",
-                    fontSize = 12.5.sp,
-                    color = BurstColors.OnSurfaceVariant
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    listOf(6, 10, 16, 24).forEach { cap ->
-                        val selected = cap == maxBurstAlarms
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(CircleShape)
-                                .background(if (selected) BurstColors.Primary else BurstColors.SurfaceLow)
-                                .clickable { onSelectMaxBurstAlarms(cap) }
-                                .padding(vertical = 9.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "$cap×",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (selected) Color.White else BurstColors.OnSurface
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Appearance: System / Light / Dark Theme
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(BurstColors.SurfaceLowest)
-                    .border(1.dp, BurstColors.SubtleHairline, RoundedCornerShape(24.dp))
-                    .padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text(
-                    text = "Appearance",
-                    fontSize = 15.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = BurstColors.OnSurface
-                )
-                Text(
-                    text = "Applies across the dial and ringing screen.",
-                    fontSize = 12.5.sp,
-                    color = BurstColors.OnSurfaceVariant
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    AppThemeMode.entries.forEach { mode ->
-                        val selected = mode == themeMode
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(CircleShape)
-                                .background(if (selected) BurstColors.Primary else BurstColors.SurfaceLow)
-                                .clickable { onSelectThemeMode(mode) }
-                                .padding(vertical = 9.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = mode.label,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (selected) Color.White else BurstColors.OnSurface
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Time Format: System / 12h / 24h
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(BurstColors.SurfaceLowest)
-                    .border(1.dp, BurstColors.SubtleHairline, RoundedCornerShape(24.dp))
-                    .padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text(
-                    text = "Time Format",
-                    fontSize = 15.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = BurstColors.OnSurface
-                )
-                Text(
-                    text = "Consistent across the dial, alarm list, and ringing screen.",
-                    fontSize = 12.5.sp,
-                    color = BurstColors.OnSurfaceVariant
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    TimeFormatMode.entries.forEach { mode ->
-                        val selected = mode == timeFormatMode
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(CircleShape)
-                                .background(if (selected) BurstColors.Primary else BurstColors.SurfaceLow)
-                                .clickable { onSelectTimeFormatMode(mode) }
-                                .padding(vertical = 9.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = mode.label,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (selected) Color.White else BurstColors.OnSurface
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Alarm Sound picker
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(BurstColors.SurfaceLowest)
-                    .border(1.dp, BurstColors.SubtleHairline, RoundedCornerShape(24.dp))
-                    .clickable(onClick = onPickAlarmSound)
-                    .padding(18.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                    Text(
-                        text = "Alarm Sound",
-                        fontSize = 15.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = BurstColors.OnSurface
-                    )
-                    Spacer(modifier = Modifier.height(3.dp))
-                    Text(
-                        text = alarmSoundTitle,
-                        fontSize = 12.5.sp,
-                        color = BurstColors.OnSurfaceVariant
-                    )
-                }
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                    contentDescription = "Choose alarm sound",
-                    tint = BurstColors.Outline,
-                    modifier = Modifier.size(20.dp)
                 )
             }
         }

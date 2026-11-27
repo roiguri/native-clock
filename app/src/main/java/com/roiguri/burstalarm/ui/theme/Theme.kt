@@ -4,9 +4,7 @@ import android.content.Context
 import android.text.format.DateFormat
 import androidx.compose.foundation.isSystemInDarkTheme
 import com.roiguri.burstalarm.model.TimeFormatMode
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.MaterialExpressiveTheme
-import androidx.compose.material3.MotionScheme
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -314,7 +312,6 @@ fun resolveDarkTheme(mode: AppThemeMode): Boolean = when (mode) {
     AppThemeMode.DARK -> true
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun BurstAlarmTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
@@ -328,9 +325,8 @@ fun BurstAlarmTheme(
         LocalBurstPalette provides palette,
         LocalIs24Hour provides is24Hour
     ) {
-        MaterialExpressiveTheme(
+        MaterialTheme(
             colorScheme = colorScheme,
-            motionScheme = MotionScheme.expressive(),
             typography = HorologicalTypography,
             content = content
         )
