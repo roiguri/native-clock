@@ -2,7 +2,10 @@ package com.roiguri.burstalarm.ui
 
 import android.Manifest
 import android.app.Activity
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
@@ -10,7 +13,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.VolumeDown
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material3.Icon
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -35,6 +42,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
@@ -64,6 +73,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.roiguri.burstalarm.alarm.AlarmPermissionHelper
+import com.roiguri.burstalarm.alarm.AlarmVolumeHelper
+import com.roiguri.burstalarm.alarm.AlarmVolumeStatus
 import com.roiguri.burstalarm.model.AlarmCluster
 import com.roiguri.burstalarm.model.DialGestureMode
 import com.roiguri.burstalarm.model.DialState
@@ -80,6 +91,7 @@ import com.roiguri.burstalarm.ui.theme.LocalIs24Hour
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Calendar
+import kotlin.math.roundToInt
 
 private data class PendingOverlapConflict(
     val incomingMinutes: List<Int>,
@@ -143,7 +155,17 @@ fun BurstApp(
     val lifecycleOwner = LocalLifecycleOwner.current
 
     var permissionStatus by remember { mutableStateOf(AlarmPermissionHelper.check(context)) }
+    var alarmVolumeStatus by remember { mutableStateOf(AlarmVolumeHelper.check(context)) }
+    var showLowVolumeSheet by remember { mutableStateOf(false) }
     var hasRequestedNotifRuntime by remember { mutableStateOf(false) }
+
+    fun checkLowAlarmVolumeAfterArm() {
+        val latest = AlarmVolumeHelper.check(context)
+        alarmVolumeStatus = latest
+        if (latest.isLow) {
+            showLowVolumeSheet = true
+        }
+    }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -197,6 +219,7 @@ fun BurstApp(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 permissionStatus = AlarmPermissionHelper.check(context)
+                alarmVolumeStatus = AlarmVolumeHelper.check(context)
                 val c = Calendar.getInstance()
                 nowDayOfWeek = c.get(Calendar.DAY_OF_WEEK)
                 nowMinuteOfDay = c.get(Calendar.HOUR_OF_DAY) * 60 + c.get(Calendar.MINUTE)
@@ -204,6 +227,25 @@ fun BurstApp(
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    DisposableEffect(context) {
+        val volumeReceiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: Intent?) {
+                alarmVolumeStatus = AlarmVolumeHelper.check(context)
+            }
+        }
+        runCatching {
+            ContextCompat.registerReceiver(
+                context,
+                volumeReceiver,
+                IntentFilter(AlarmVolumeHelper.ACTION_VOLUME_CHANGED),
+                ContextCompat.RECEIVER_EXPORTED
+            )
+        }
+        onDispose {
+            runCatching { context.unregisterReceiver(volumeReceiver) }
+        }
     }
 
     val is24Hour = LocalIs24Hour.current
@@ -267,8 +309,13 @@ fun BurstApp(
                         activeCount = activeClusters.count { it.isEnabled && it.enabledCount > 0 },
                         nextAlarmSummary = nextSummary,
                         permissionStatus = permissionStatus,
+                        alarmVolumeStatus = alarmVolumeStatus,
                         editingSummary = editingSummary,
                         onCancelEdit = { editingClusterId = null },
+                        onAdjustAlarmVolume = {
+                            alarmVolumeStatus = AlarmVolumeHelper.check(context)
+                            showLowVolumeSheet = true
+                        },
                         onFixPermission = {
                             when {
                                 !permissionStatus.notificationsGranted -> {
@@ -398,6 +445,7 @@ fun BurstApp(
                                         delay(1500L)
                                         if (armConfirmationText == label) armConfirmationText = null
                                     }
+                                    checkLowAlarmVolumeAfterArm()
                                 }
                                 else -> {
                                     // Check for overlap against any enabled active cluster (T6 + repeatDays aware)
@@ -437,6 +485,7 @@ fun BurstApp(
                                             delay(1500L)
                                             if (armConfirmationText == label) armConfirmationText = null
                                         }
+                                        checkLowAlarmVolumeAfterArm()
                                     }
                                 }
                             }
@@ -625,6 +674,9 @@ fun BurstApp(
                     delay(1500L)
                     if (armConfirmationText == label) armConfirmationText = null
                 }
+                if (editId == null) {
+                    checkLowAlarmVolumeAfterArm()
+                }
             },
             onKeepBothSkipCollisions = {
                 val enabledFlags = overlapConflict.incomingMinutes.map { m ->
@@ -663,8 +715,29 @@ fun BurstApp(
                     delay(1500L)
                     if (armConfirmationText == label) armConfirmationText = null
                 }
+                if (editId == null) {
+                    checkLowAlarmVolumeAfterArm()
+                }
             },
             onDismiss = { pendingOverlap = null }
+        )
+    }
+
+    if (showLowVolumeSheet) {
+        LowAlarmVolumeSheet(
+            volumeStatus = alarmVolumeStatus,
+            onSetVolume = { newVol ->
+                alarmVolumeStatus = AlarmVolumeHelper.setAlarmVolume(
+                    context = context,
+                    volume = newVol,
+                    showSystemUi = false
+                )
+            },
+            onRaiseToRecommended = {
+                alarmVolumeStatus = AlarmVolumeHelper.raiseToRecommended(context)
+                showLowVolumeSheet = false
+            },
+            onDismiss = { showLowVolumeSheet = false }
         )
     }
 }
@@ -801,6 +874,198 @@ private fun OverlapConflictSheet(
                     fontWeight = FontWeight.Medium,
                     color = BurstColors.OnSurfaceVariant
                 )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LowAlarmVolumeSheet(
+    volumeStatus: AlarmVolumeStatus,
+    onSetVolume: (Int) -> Unit,
+    onRaiseToRecommended: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val isMuted = volumeStatus.isMuted
+    val isLow = volumeStatus.isLow
+
+    val iconVector = when {
+        isMuted -> Icons.AutoMirrored.Rounded.VolumeOff
+        isLow -> Icons.AutoMirrored.Rounded.VolumeDown
+        else -> Icons.AutoMirrored.Rounded.VolumeUp
+    }
+    val iconContainerColor = when {
+        isMuted -> BurstColors.PrimaryFixed
+        isLow -> BurstColors.SecondaryFixed
+        else -> BurstColors.EmeraldTint
+    }
+    val iconTint = when {
+        isMuted -> BurstColors.Primary
+        isLow -> BurstColors.Secondary
+        else -> BurstColors.EmeraldIcon
+    }
+    val titleText = when {
+        isMuted -> "Alarm Volume is Muted"
+        isLow -> "Alarm Volume is Low"
+        else -> "Alarm Volume Ready"
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = BurstColors.Surface,
+        shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(iconContainerColor),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = iconVector,
+                        contentDescription = null,
+                        tint = iconTint,
+                        modifier = Modifier.size(21.dp)
+                    )
+                }
+                Text(
+                    text = titleText,
+                    fontSize = 21.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = BurstColors.OnSurface
+                )
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(BurstColors.SurfaceLowest)
+                    .border(1.dp, BurstColors.SubtleHairline, RoundedCornerShape(22.dp))
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = volumeStatus.explanation,
+                    fontSize = 13.5.sp,
+                    lineHeight = 19.sp,
+                    color = BurstColors.OnSurfaceVariant
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Alarm Volume",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = BurstColors.OnSurface
+                    )
+                    Text(
+                        text = if (isMuted) "Muted (0%)" else "${volumeStatus.percent}%",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = iconTint
+                    )
+                }
+
+                if (volumeStatus.maxVolume > volumeStatus.minVolume) {
+                    val steps = (volumeStatus.maxVolume - volumeStatus.minVolume - 1).coerceAtLeast(0)
+                    val sliderValue = if (isMuted) 0f else volumeStatus.currentVolume.toFloat()
+                    Slider(
+                        value = sliderValue,
+                        onValueChange = { raw ->
+                            val target = raw.roundToInt()
+                            if (target != volumeStatus.currentVolume || isMuted) {
+                                onSetVolume(target)
+                            }
+                        },
+                        valueRange = volumeStatus.minVolume.toFloat()..volumeStatus.maxVolume.toFloat(),
+                        steps = steps,
+                        colors = SliderDefaults.colors(
+                            thumbColor = if (isLow) BurstColors.Primary else BurstColors.EmeraldIcon,
+                            activeTrackColor = if (isLow) BurstColors.Primary else BurstColors.EmeraldIcon,
+                            inactiveTrackColor = BurstColors.SurfaceHighest
+                        )
+                    )
+                }
+            }
+
+            if (isLow) {
+                val recommendedPercent = AlarmVolumeHelper.evaluate(
+                    currentVolume = AlarmVolumeHelper.recommendedVolume(volumeStatus.maxVolume),
+                    maxVolume = volumeStatus.maxVolume,
+                    minVolume = volumeStatus.minVolume
+                ).percent
+                Button(
+                    onClick = onRaiseToRecommended,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(54.dp),
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = BurstColors.Primary,
+                        contentColor = Color.White
+                    )
+                ) {
+                    Text(
+                        text = "Turn Up to $recommendedPercent%",
+                        fontSize = 14.5.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(CircleShape)
+                        .clickable(onClick = onDismiss)
+                        .padding(vertical = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Keep Low Volume",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = BurstColors.OnSurfaceVariant
+                    )
+                }
+            } else {
+                Button(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(54.dp),
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = BurstColors.Primary,
+                        contentColor = Color.White
+                    )
+                ) {
+                    Text(
+                        text = "Done",
+                        fontSize = 14.5.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
             }
         }
     }

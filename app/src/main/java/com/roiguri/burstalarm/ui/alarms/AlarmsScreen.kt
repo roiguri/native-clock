@@ -24,6 +24,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.VolumeDown
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.Close
@@ -64,6 +66,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.roiguri.burstalarm.R
 import com.roiguri.burstalarm.alarm.AlarmPermissionStatus
+import com.roiguri.burstalarm.alarm.AlarmVolumeStatus
 import com.roiguri.burstalarm.model.BurstPreset
 import com.roiguri.burstalarm.model.DialState
 import com.roiguri.burstalarm.ui.theme.BurstColors
@@ -80,9 +83,11 @@ fun AlarmsScreen(
     activeCount: Int,
     nextAlarmSummary: String,
     permissionStatus: AlarmPermissionStatus,
+    alarmVolumeStatus: AlarmVolumeStatus = AlarmVolumeStatus(currentVolume = 7, maxVolume = 7),
     editingSummary: String? = null,
     onCancelEdit: () -> Unit = {},
     onFixPermission: () -> Unit,
+    onAdjustAlarmVolume: () -> Unit = {},
     presetSlots: List<BurstPreset?>,
     onDialStateChange: (DialState) -> Unit,
     onToggleAmPm: () -> Unit,
@@ -293,6 +298,72 @@ fun AlarmsScreen(
                 ) {
                     Text(
                         text = "Allow",
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+        } else if (alarmVolumeStatus.isLow) {
+            val isMuted = alarmVolumeStatus.isMuted
+            val bannerBg = if (isMuted) {
+                BurstColors.PrimaryFixed.copy(alpha = 0.55f)
+            } else {
+                BurstColors.SecondaryFixed.copy(alpha = 0.55f)
+            }
+            val bannerBorder = if (isMuted) {
+                BurstColors.Primary.copy(alpha = 0.28f)
+            } else {
+                BurstColors.Secondary.copy(alpha = 0.28f)
+            }
+            val accentColor = if (isMuted) BurstColors.Primary else BurstColors.Secondary
+            val titleColor = if (isMuted) BurstColors.OnPrimaryFixed else BurstColors.OnSecondaryFixed
+            val bodyColor = if (isMuted) BurstColors.OnPrimaryFixedVariant else BurstColors.OnSecondaryFixedVariant
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(bannerBg)
+                    .border(1.dp, bannerBorder, RoundedCornerShape(18.dp))
+                    .clickable(onClick = onAdjustAlarmVolume)
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = if (isMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeDown,
+                    contentDescription = null,
+                    tint = accentColor,
+                    modifier = Modifier.size(18.dp)
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = alarmVolumeStatus.headline,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = titleColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "Tap to raise alarm sound so you don't sleep through it.",
+                        fontSize = 11.sp,
+                        lineHeight = 14.sp,
+                        color = bodyColor,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(accentColor)
+                        .padding(horizontal = 11.dp, vertical = 5.dp)
+                ) {
+                    Text(
+                        text = "Raise",
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = Color.White
