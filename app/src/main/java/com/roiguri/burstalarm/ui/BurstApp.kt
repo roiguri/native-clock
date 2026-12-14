@@ -93,13 +93,17 @@ import com.roiguri.burstalarm.ui.alarms.AlarmsScreen
 import com.roiguri.burstalarm.ui.alarms.BurstsSheet
 import com.roiguri.burstalarm.ui.alarms.PolarDialMath
 import com.roiguri.burstalarm.ui.alarms.PresetsSheet
-import com.roiguri.burstalarm.ui.alarms.SettingsSheet
+import com.roiguri.burstalarm.ui.alarms.SettingsScreen
 import com.roiguri.burstalarm.ui.designsystem.BurstTokens
 import com.roiguri.burstalarm.ui.designsystem.rememberAntiBounceSheetNestedScroll
+import com.roiguri.burstalarm.ui.navigation.BurstBottomNavigationBar
+import com.roiguri.burstalarm.ui.navigation.BurstDestination
+import com.roiguri.burstalarm.ui.navigation.BurstNavigationRail
 import com.roiguri.burstalarm.ui.theme.AppThemeMode
 import com.roiguri.burstalarm.ui.theme.BurstAlarmTheme
 import com.roiguri.burstalarm.ui.theme.BurstColors
 import com.roiguri.burstalarm.ui.theme.LocalIs24Hour
+import com.roiguri.burstalarm.ui.timers.TimersScreen
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Calendar
@@ -129,9 +133,12 @@ private data class PendingOverlapConflict(
 
 @Composable
 fun BurstApp(
-    viewModel: BurstViewModel = viewModel()
+    viewModel: BurstViewModel = viewModel(),
+    requestedDestination: BurstDestination? = null,
+    onConsumeRequestedDestination: () -> Unit = {}
 ) {
     val clusters by viewModel.clusters.collectAsStateWithLifecycle()
+    val timers by viewModel.timers.collectAsStateWithLifecycle()
     val prefs by viewModel.prefs.collectAsStateWithLifecycle()
 
     val showImUpButton = prefs.showImUpButton
@@ -167,12 +174,18 @@ fun BurstApp(
         }
     }
 
+    var currentDestination by rememberSaveable { mutableStateOf(BurstDestination.ALARMS) }
+    LaunchedEffect(requestedDestination) {
+        if (requestedDestination != null) {
+            currentDestination = requestedDestination
+            onConsumeRequestedDestination()
+        }
+    }
     var armConfirmationText by remember { mutableStateOf<String?>(null) }
     var armFeedbackIsWarning by remember { mutableStateOf(false) }
     var showBurstsSheet by rememberSaveable { mutableStateOf(false) }
     var showPresetsSheet by rememberSaveable { mutableStateOf(false) }
     var presetsInitialSlot by rememberSaveable { mutableIntStateOf(0) }
-    var showDialSettingsSheet by rememberSaveable { mutableStateOf(false) }
     var pendingOverlap by remember { mutableStateOf<PendingOverlapConflict?>(null) }
     var editingClusterId by rememberSaveable { mutableStateOf<Long?>(null) }
 
@@ -319,298 +332,389 @@ fun BurstApp(
         }
     }
 
-    Scaffold(
-        containerColor = BurstColors.Surface,
-        contentWindowInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
-    ) { innerPadding ->
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-        ) {
-            val windowLayout = AdaptiveLayoutMath
-                .resolveWindowLayout(maxWidth.value, maxHeight.value)
-            val isWideHorizontal = windowLayout.isWideHorizontal
-            val isExpandedTwoPane = windowLayout == BurstWindowLayout.EXPANDED_TWO_PANE
-
-            LaunchedEffect(isExpandedTwoPane) {
-                if (isExpandedTwoPane && showBurstsSheet) {
-                    showBurstsSheet = false
+    val handleFixPermission: () -> Unit = {
+        when {
+            !permissionStatus.notificationsGranted -> {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasRequestedNotifRuntime) {
+                    hasRequestedNotifRuntime = true
+                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                } else {
+                    AlarmPermissionHelper.openNotificationSettings(context)
                 }
             }
-            AlarmsScreen(
-                        dialState = dialState,
-                        maxBurstAlarms = maxBurstAlarms,
-                        armConfirmationText = armConfirmationText,
-                        armFeedbackIsWarning = armFeedbackIsWarning,
-                        nowMinuteOfDay = nowMinuteOfDay,
-                        activeCount = activeClusters.count { it.isEnabled && it.enabledCount > 0 },
-                        nextAlarmSummary = nextSummary,
-                        permissionStatus = permissionStatus,
-                        alarmVolumeStatus = alarmVolumeStatus,
-                        editingSummary = editingSummary,
-                        onCancelEdit = { editingClusterId = null },
-                        onAdjustAlarmVolume = {
-                            alarmVolumeStatus = AlarmVolumeHelper.check(context)
-                            showLowVolumeSheet = true
-                        },
-                        onFixPermission = {
-                            when {
-                                !permissionStatus.notificationsGranted -> {
-                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasRequestedNotifRuntime) {
-                                        hasRequestedNotifRuntime = true
-                                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                    } else {
-                                        AlarmPermissionHelper.openNotificationSettings(context)
-                                    }
-                                }
-                                !permissionStatus.exactAlarmGranted -> {
-                                    AlarmPermissionHelper.openExactAlarmSettings(context)
-                                }
-                                !permissionStatus.fullScreenIntentGranted -> {
-                                    AlarmPermissionHelper.openFullScreenIntentSettings(context)
-                                }
-                            }
-                        },
-                        presetSlots = presetSlots,
-                        onDialStateChange = { dialState = it },
-                        onToggleAmPm = {
-                            dialState = dialState.copy(
-                                startMin = PolarDialMath.mod1440(dialState.startMin + 720)
-                            )
-                        },
-                        onCycleInterval = {
-                            val steps = listOf(3, 5, 10)
-                            val nextInt = steps[(steps.indexOf(dialState.intervalMin) + 1) % steps.size]
-                            val currentCount = PolarDialMath.computeClusterAlarms(
-                                dialState.startMin,
-                                dialState.durationMin,
-                                dialState.intervalMin
-                            ).size.coerceAtMost(maxBurstAlarms)
-                            val newDur = (currentCount - 1).coerceAtLeast(0) * nextInt
-                            dialState = dialState.copy(intervalMin = nextInt, durationMin = newDur)
-                        },
-                        onAdjustBurstCount = { delta ->
-                            val currentCount = PolarDialMath.computeClusterAlarms(
-                                dialState.startMin,
-                                dialState.durationMin,
-                                dialState.intervalMin
-                            ).size
-                            val nextCount = (currentCount + delta).coerceIn(1, maxBurstAlarms)
-                            val newDur = (nextCount - 1) * dialState.intervalMin
-                            dialState = dialState.copy(durationMin = newDur)
-                        },
-                        onNudgeStart = { delta ->
-                            dialState = dialState.copy(
-                                startMin = PolarDialMath.mod1440(dialState.startMin + delta)
-                            )
-                        },
-                        onArmDial = {
-                            val alarmMins = PolarDialMath.computeClusterAlarms(
-                                dialState.startMin,
-                                dialState.durationMin,
-                                dialState.intervalMin
-                            )
-                            val activeEdit = editingCluster
-                            if (activeEdit != null) {
-                                // Editing an existing cluster in place: check overlaps against *other* enabled clusters
-                                val overlapping = activeClusters.filter { existing ->
-                                    existing.id != activeEdit.id &&
-                                        existing.isEnabled &&
-                                        PolarDialMath.repeatDaysCanCollide(existing.repeatDays, activeEdit.repeatDays) &&
-                                        PolarDialMath.burstsOverlap(
-                                            existing.instances.filter { it.isEnabled }.map { it.minuteOfDay },
-                                            alarmMins
-                                        )
-                                }
-                                if (overlapping.isNotEmpty()) {
-                                    val existingEnabledMins = overlapping
-                                        .flatMap { it.instances }
-                                        .filter { it.isEnabled }
-                                        .map { it.minuteOfDay }
-                                        .toSet()
-                                    val collisions = PolarDialMath.collidingMinutes(existingEnabledMins, alarmMins)
-                                    pendingOverlap = PendingOverlapConflict(
-                                        incomingMinutes = alarmMins,
-                                        intervalMin = dialState.intervalMin,
-                                        overlappingClusters = overlapping,
-                                        collidingMinutes = collisions,
-                                        editingClusterId = activeEdit.id
-                                    )
-                                } else {
-                                    viewModel.updateClusterSchedule(
-                                        clusterId = activeEdit.id,
-                                        startMin = alarmMins.first(),
-                                        intervalMin = dialState.intervalMin,
-                                        minutes = alarmMins
-                                    )
-                                    editingClusterId = null
-                                    val label = "Updated"
-                                    scope.launch {
-                                        armFeedbackIsWarning = false
-                                        armConfirmationText = label
-                                        delay(1500L)
-                                        if (armConfirmationText == label) armConfirmationText = null
-                                    }
-                                }
-                                return@AlarmsScreen
-                            }
-                            val exactMatch = activeClusters.find { existing ->
-                                existing.startTimeMinutes == alarmMins.first() &&
-                                    existing.intervalMinutes == dialState.intervalMin &&
-                                    existing.instances.size == alarmMins.size
-                            }
-                            when {
-                                exactMatch != null && exactMatch.isEnabled -> {
-                                    val label = "Already Armed · ${PolarDialMath.formatTime(alarmMins.first(), is24Hour)}"
-                                    scope.launch {
-                                        armFeedbackIsWarning = true
-                                        armConfirmationText = label
-                                        delay(1500L)
-                                        if (armConfirmationText == label) {
-                                            armConfirmationText = null
-                                            armFeedbackIsWarning = false
-                                        }
-                                    }
-                                }
-                                exactMatch != null && !exactMatch.isEnabled -> {
-                                    // Re-enable the existing disabled burst instead of duplicating or blocking
-                                    viewModel.reenableCluster(exactMatch)
-                                    val label = if (alarmMins.size == 1) "Alarm Re-armed" else "${alarmMins.size} Alarms Re-armed"
-                                    scope.launch {
-                                        armFeedbackIsWarning = false
-                                        armConfirmationText = label
-                                        delay(1500L)
-                                        if (armConfirmationText == label) armConfirmationText = null
-                                    }
-                                    checkLowAlarmVolumeAfterArm()
-                                }
-                                else -> {
-                                    // Check for overlap against any enabled active cluster (T6 + repeatDays aware)
-                                    val overlapping = activeClusters.filter { existing ->
-                                        existing.isEnabled &&
-                                            PolarDialMath.repeatDaysCanCollide(existing.repeatDays, emptySet()) &&
-                                            PolarDialMath.burstsOverlap(
-                                                existing.instances.filter { it.isEnabled }.map { it.minuteOfDay },
-                                                alarmMins
-                                            )
-                                    }
-                                    if (overlapping.isNotEmpty()) {
-                                        val existingEnabledMins = overlapping
-                                            .flatMap { it.instances }
-                                            .filter { it.isEnabled }
-                                            .map { it.minuteOfDay }
-                                            .toSet()
-                                        val collisions = PolarDialMath.collidingMinutes(existingEnabledMins, alarmMins)
-                                        pendingOverlap = PendingOverlapConflict(
-                                            incomingMinutes = alarmMins,
-                                            intervalMin = dialState.intervalMin,
-                                            overlappingClusters = overlapping,
-                                            collidingMinutes = collisions,
-                                            label = dialState.label
-                                        )
-                                    } else {
-                                        viewModel.armNewCluster(
-                                            startMin = alarmMins.first(),
-                                            intervalMin = dialState.intervalMin,
-                                            minutes = alarmMins,
-                                            label = dialState.label
-                                        )
-                                        val label = if (alarmMins.size == 1) "Alarm Set" else "${alarmMins.size} Alarms Set"
-                                        scope.launch {
-                                            armFeedbackIsWarning = false
-                                            armConfirmationText = label
-                                            delay(1500L)
-                                            if (armConfirmationText == label) armConfirmationText = null
-                                        }
-                                        checkLowAlarmVolumeAfterArm()
-                                    }
-                                }
-                            }
-                        },
-                        onApplyPreset = { preset ->
-                            // T1: Load preset onto dial and wait for user to confirm with Arm
-                            val clampedCount = preset.count.coerceAtMost(maxBurstAlarms)
-                            val newDur = (clampedCount - 1).coerceAtLeast(0) * preset.intervalMinutes
-                            dialState = dialState.copy(
-                                startMin = preset.startTimeMinutes,
-                                intervalMin = preset.intervalMinutes,
-                                durationMin = newDur,
-                                label = preset.label
-                            )
-                        },
-                        onTogglePinPresetSlot = { slotIdx ->
-                            val nextPinned = viewModel.togglePinPresetSlot(slotIdx)
-                            if (nextPinned != null) {
-                                scope.launch {
-                                    snackbarHostState.showSnackbar(
-                                        if (nextPinned) "Pinned Slot ${slotIdx + 1}" else "Unpinned Slot ${slotIdx + 1}"
-                                    )
-                                }
-                            }
-                        },
-                        onOpenPresetsSheet = { slotIdx ->
-                            presetsInitialSlot = slotIdx
-                            showPresetsSheet = true
-                        },
-                        onOpenBurstsSheet = {
-                            if (!isExpandedTwoPane) showBurstsSheet = true
-                        },
-                        onOpenDialSettings = { showDialSettingsSheet = true },
-                        companionPane = if (isExpandedTwoPane) {
-                            {
-                                ActiveBurstsCompanionPane(
-                                    activeClusters = activeClusters,
-                                    archivedClusters = archivedClusters,
-                                    nowMinuteOfDay = nowMinuteOfDay,
-                                    onToggleCluster = { id ->
-                                        clusters.find { it.id == id }?.let { viewModel.toggleCluster(it) }
-                                    },
-                                    onToggleInstance = { clusterId, instId ->
-                                        val inst = clusters.find { it.id == clusterId }?.instances?.find { it.id == instId }
-                                        if (inst != null) viewModel.toggleInstance(clusterId, inst.id, inst.isEnabled)
-                                    },
-                                    onToggleRepeatDay = { clusterId, calDay ->
-                                        clusters.find { it.id == clusterId }?.let { viewModel.toggleRepeatDay(it, calDay) }
-                                    },
-                                    onToggleCascade = { id ->
-                                        clusters.find { it.id == id }?.let { viewModel.toggleCascade(it) }
-                                    },
-                                    onUpdateClusterTime = { clusterId, newStartMin ->
-                                        clusters.find { it.id == clusterId }?.let { viewModel.updateClusterTime(it, newStartMin) }
-                                    },
-                                    onEditOnDial = { id ->
-                                        val target = clusters.find { it.id == id } ?: return@ActiveBurstsCompanionPane
-                                        val count = target.instances.size.coerceAtMost(maxBurstAlarms)
-                                        val newDur = (count - 1).coerceAtLeast(0) * target.intervalMinutes
-                                        editingClusterId = target.id
-                                        dialState = dialState.copy(
-                                            startMin = target.firstMinute,
-                                            intervalMin = target.intervalMinutes,
-                                            durationMin = newDur
-                                        )
-                                    },
-                                    onArchiveCluster = { id -> viewModel.archiveCluster(id) },
-                                    onDeleteCluster = { id -> viewModel.deleteCluster(id) },
-                                    onRearmCluster = { id -> viewModel.rearmArchivedCluster(id) }
-                                )
-                            }
-                        } else {
-                            null
-                        }
-            )
+            !permissionStatus.exactAlarmGranted -> {
+                AlarmPermissionHelper.openExactAlarmSettings(context)
+            }
+            !permissionStatus.fullScreenIntentGranted -> {
+                AlarmPermissionHelper.openFullScreenIntentSettings(context)
+            }
+        }
+    }
 
-            // Top-floating Snackbar positioned cleanly for portrait & compact landscape headers
-            SnackbarHost(
-                hostState = snackbarHostState,
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(
-                        top = if (isWideHorizontal) 10.dp else 62.dp,
-                        start = 16.dp,
-                        end = 16.dp
+    val handlePickAlarmSound: () -> Unit = {
+        val existingUri = prefs.alarmSoundUri
+            .takeIf { it.isNotBlank() }
+            ?.let { runCatching { Uri.parse(it) }.getOrNull() }
+            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+        val pickerIntent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
+            putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM)
+            putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "Select Alarm Sound")
+            putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+            putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
+            putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, existingUri)
+        }
+        runCatching { ringtonePickerLauncher.launch(pickerIntent) }
+    }
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(BurstColors.Surface)
+    ) {
+        val outerWindowLayout = AdaptiveLayoutMath
+            .resolveWindowLayout(maxWidth.value, maxHeight.value)
+        val isWideHorizontal = outerWindowLayout.isWideHorizontal
+        val isExpandedTwoPane = outerWindowLayout == BurstWindowLayout.EXPANDED_TWO_PANE
+
+        LaunchedEffect(isExpandedTwoPane) {
+            if (isExpandedTwoPane && showBurstsSheet) {
+                showBurstsSheet = false
+            }
+        }
+
+        Scaffold(
+            containerColor = BurstColors.Surface,
+            contentWindowInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout),
+            bottomBar = {
+                if (!isWideHorizontal) {
+                    BurstBottomNavigationBar(
+                        currentDestination = currentDestination,
+                        onSelect = { currentDestination = it },
+                        activeTimersCount = timers.size
                     )
-            )
+                }
+            }
+        ) { innerPadding ->
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
+                if (isWideHorizontal) {
+                    BurstNavigationRail(
+                        currentDestination = currentDestination,
+                        onSelect = { currentDestination = it },
+                        activeTimersCount = timers.size
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxSize()
+                ) {
+                    when (currentDestination) {
+                        BurstDestination.ALARMS -> {
+                            AlarmsScreen(
+                                dialState = dialState,
+                                maxBurstAlarms = maxBurstAlarms,
+                                armConfirmationText = armConfirmationText,
+                                armFeedbackIsWarning = armFeedbackIsWarning,
+                                nowMinuteOfDay = nowMinuteOfDay,
+                                activeCount = activeClusters.count { it.isEnabled && it.enabledCount > 0 },
+                                nextAlarmSummary = nextSummary,
+                                permissionStatus = permissionStatus,
+                                alarmVolumeStatus = alarmVolumeStatus,
+                                editingSummary = editingSummary,
+                                onCancelEdit = { editingClusterId = null },
+                                onAdjustAlarmVolume = {
+                                    alarmVolumeStatus = AlarmVolumeHelper.check(context)
+                                    showLowVolumeSheet = true
+                                },
+                                onFixPermission = handleFixPermission,
+                                presetSlots = presetSlots,
+                                onDialStateChange = { dialState = it },
+                                onToggleAmPm = {
+                                    dialState = dialState.copy(
+                                        startMin = PolarDialMath.mod1440(dialState.startMin + 720)
+                                    )
+                                },
+                                onCycleInterval = {
+                                    val steps = listOf(3, 5, 10)
+                                    val nextInt = steps[(steps.indexOf(dialState.intervalMin) + 1) % steps.size]
+                                    val currentCount = PolarDialMath.computeClusterAlarms(
+                                        dialState.startMin,
+                                        dialState.durationMin,
+                                        dialState.intervalMin
+                                    ).size.coerceAtMost(maxBurstAlarms)
+                                    val newDur = (currentCount - 1).coerceAtLeast(0) * nextInt
+                                    dialState = dialState.copy(intervalMin = nextInt, durationMin = newDur)
+                                },
+                                onAdjustBurstCount = { delta ->
+                                    val currentCount = PolarDialMath.computeClusterAlarms(
+                                        dialState.startMin,
+                                        dialState.durationMin,
+                                        dialState.intervalMin
+                                    ).size
+                                    val nextCount = (currentCount + delta).coerceIn(1, maxBurstAlarms)
+                                    val newDur = (nextCount - 1) * dialState.intervalMin
+                                    dialState = dialState.copy(durationMin = newDur)
+                                },
+                                onNudgeStart = { delta ->
+                                    dialState = dialState.copy(
+                                        startMin = PolarDialMath.mod1440(dialState.startMin + delta)
+                                    )
+                                },
+                                onArmDial = {
+                                    val alarmMins = PolarDialMath.computeClusterAlarms(
+                                        dialState.startMin,
+                                        dialState.durationMin,
+                                        dialState.intervalMin
+                                    )
+                                    val activeEdit = editingCluster
+                                    if (activeEdit != null) {
+                                        // Editing an existing cluster in place: check overlaps against *other* enabled clusters
+                                        val overlapping = activeClusters.filter { existing ->
+                                            existing.id != activeEdit.id &&
+                                                existing.isEnabled &&
+                                                PolarDialMath.repeatDaysCanCollide(existing.repeatDays, activeEdit.repeatDays) &&
+                                                PolarDialMath.burstsOverlap(
+                                                    existing.instances.filter { it.isEnabled }.map { it.minuteOfDay },
+                                                    alarmMins
+                                                )
+                                        }
+                                        if (overlapping.isNotEmpty()) {
+                                            val existingEnabledMins = overlapping
+                                                .flatMap { it.instances }
+                                                .filter { it.isEnabled }
+                                                .map { it.minuteOfDay }
+                                                .toSet()
+                                            val collisions = PolarDialMath.collidingMinutes(existingEnabledMins, alarmMins)
+                                            pendingOverlap = PendingOverlapConflict(
+                                                incomingMinutes = alarmMins,
+                                                intervalMin = dialState.intervalMin,
+                                                overlappingClusters = overlapping,
+                                                collidingMinutes = collisions,
+                                                editingClusterId = activeEdit.id
+                                            )
+                                        } else {
+                                            viewModel.updateClusterSchedule(
+                                                clusterId = activeEdit.id,
+                                                startMin = alarmMins.first(),
+                                                intervalMin = dialState.intervalMin,
+                                                minutes = alarmMins
+                                            )
+                                            editingClusterId = null
+                                            val label = "Updated"
+                                            scope.launch {
+                                                armFeedbackIsWarning = false
+                                                armConfirmationText = label
+                                                delay(1500L)
+                                                if (armConfirmationText == label) armConfirmationText = null
+                                            }
+                                        }
+                                        return@AlarmsScreen
+                                    }
+                                    val exactMatch = activeClusters.find { existing ->
+                                        existing.startTimeMinutes == alarmMins.first() &&
+                                            existing.intervalMinutes == dialState.intervalMin &&
+                                            existing.instances.size == alarmMins.size
+                                    }
+                                    when {
+                                        exactMatch != null && exactMatch.isEnabled -> {
+                                            val label = "Already Armed · ${PolarDialMath.formatTime(alarmMins.first(), is24Hour)}"
+                                            scope.launch {
+                                                armFeedbackIsWarning = true
+                                                armConfirmationText = label
+                                                delay(1500L)
+                                                if (armConfirmationText == label) {
+                                                    armConfirmationText = null
+                                                    armFeedbackIsWarning = false
+                                                }
+                                            }
+                                        }
+                                        exactMatch != null && !exactMatch.isEnabled -> {
+                                            // Re-enable the existing disabled burst instead of duplicating or blocking
+                                            viewModel.reenableCluster(exactMatch)
+                                            val label = if (alarmMins.size == 1) "Alarm Re-armed" else "${alarmMins.size} Alarms Re-armed"
+                                            scope.launch {
+                                                armFeedbackIsWarning = false
+                                                armConfirmationText = label
+                                                delay(1500L)
+                                                if (armConfirmationText == label) armConfirmationText = null
+                                            }
+                                            checkLowAlarmVolumeAfterArm()
+                                        }
+                                        else -> {
+                                            // Check for overlap against any enabled active cluster (T6 + repeatDays aware)
+                                            val overlapping = activeClusters.filter { existing ->
+                                                existing.isEnabled &&
+                                                    PolarDialMath.repeatDaysCanCollide(existing.repeatDays, emptySet()) &&
+                                                    PolarDialMath.burstsOverlap(
+                                                        existing.instances.filter { it.isEnabled }.map { it.minuteOfDay },
+                                                        alarmMins
+                                                    )
+                                            }
+                                            if (overlapping.isNotEmpty()) {
+                                                val existingEnabledMins = overlapping
+                                                    .flatMap { it.instances }
+                                                    .filter { it.isEnabled }
+                                                    .map { it.minuteOfDay }
+                                                    .toSet()
+                                                val collisions = PolarDialMath.collidingMinutes(existingEnabledMins, alarmMins)
+                                                pendingOverlap = PendingOverlapConflict(
+                                                    incomingMinutes = alarmMins,
+                                                    intervalMin = dialState.intervalMin,
+                                                    overlappingClusters = overlapping,
+                                                    collidingMinutes = collisions,
+                                                    label = dialState.label
+                                                )
+                                            } else {
+                                                viewModel.armNewCluster(
+                                                    startMin = alarmMins.first(),
+                                                    intervalMin = dialState.intervalMin,
+                                                    minutes = alarmMins,
+                                                    label = dialState.label
+                                                )
+                                                val label = if (alarmMins.size == 1) "Alarm Set" else "${alarmMins.size} Alarms Set"
+                                                scope.launch {
+                                                    armFeedbackIsWarning = false
+                                                    armConfirmationText = label
+                                                    delay(1500L)
+                                                    if (armConfirmationText == label) armConfirmationText = null
+                                                }
+                                                checkLowAlarmVolumeAfterArm()
+                                            }
+                                        }
+                                    }
+                                },
+                                onApplyPreset = { preset ->
+                                    // T1: Load preset onto dial and wait for user to confirm with Arm
+                                    val clampedCount = preset.count.coerceAtMost(maxBurstAlarms)
+                                    val newDur = (clampedCount - 1).coerceAtLeast(0) * preset.intervalMinutes
+                                    dialState = dialState.copy(
+                                        startMin = preset.startTimeMinutes,
+                                        intervalMin = preset.intervalMinutes,
+                                        durationMin = newDur,
+                                        label = preset.label
+                                    )
+                                },
+                                onTogglePinPresetSlot = { slotIdx ->
+                                    val nextPinned = viewModel.togglePinPresetSlot(slotIdx)
+                                    if (nextPinned != null) {
+                                        scope.launch {
+                                            snackbarHostState.showSnackbar(
+                                                if (nextPinned) "Pinned Slot ${slotIdx + 1}" else "Unpinned Slot ${slotIdx + 1}"
+                                            )
+                                        }
+                                    }
+                                },
+                                onOpenPresetsSheet = { slotIdx ->
+                                    presetsInitialSlot = slotIdx
+                                    showPresetsSheet = true
+                                },
+                                onOpenBurstsSheet = {
+                                    if (!isExpandedTwoPane) showBurstsSheet = true
+                                },
+                                companionPane = if (isExpandedTwoPane) {
+                                    {
+                                        ActiveBurstsCompanionPane(
+                                            activeClusters = activeClusters,
+                                            archivedClusters = archivedClusters,
+                                            nowMinuteOfDay = nowMinuteOfDay,
+                                            onToggleCluster = { id ->
+                                                clusters.find { it.id == id }?.let { viewModel.toggleCluster(it) }
+                                            },
+                                            onToggleInstance = { clusterId, instId ->
+                                                val inst = clusters.find { it.id == clusterId }?.instances?.find { it.id == instId }
+                                                if (inst != null) viewModel.toggleInstance(clusterId, inst.id, inst.isEnabled)
+                                            },
+                                            onToggleRepeatDay = { clusterId, calDay ->
+                                                clusters.find { it.id == clusterId }?.let { viewModel.toggleRepeatDay(it, calDay) }
+                                            },
+                                            onToggleCascade = { id ->
+                                                clusters.find { it.id == id }?.let { viewModel.toggleCascade(it) }
+                                            },
+                                            onUpdateClusterTime = { clusterId, newStartMin ->
+                                                clusters.find { it.id == clusterId }?.let { viewModel.updateClusterTime(it, newStartMin) }
+                                            },
+                                            onEditOnDial = { id ->
+                                                val target = clusters.find { it.id == id } ?: return@ActiveBurstsCompanionPane
+                                                val count = target.instances.size.coerceAtMost(maxBurstAlarms)
+                                                val newDur = (count - 1).coerceAtLeast(0) * target.intervalMinutes
+                                                editingClusterId = target.id
+                                                dialState = dialState.copy(
+                                                    startMin = target.firstMinute,
+                                                    intervalMin = target.intervalMinutes,
+                                                    durationMin = newDur
+                                                )
+                                            },
+                                            onArchiveCluster = { id -> viewModel.archiveCluster(id) },
+                                            onDeleteCluster = { id -> viewModel.deleteCluster(id) },
+                                            onRearmCluster = { id -> viewModel.rearmArchivedCluster(id) }
+                                        )
+                                    }
+                                } else {
+                                    null
+                                }
+                            )
+                        }
+
+                        BurstDestination.TIMERS -> {
+                            TimersScreen(
+                                timers = timers,
+                                presetSlots = prefs.timerPresetSlots,
+                                recentLabels = prefs.recentTimerLabels,
+                                onStartTimer = { sec, label -> viewModel.startNewTimer(sec, label) },
+                                onStartPreset = { preset -> viewModel.startTimerPreset(preset) },
+                                onUpdatePresetSlot = { idx, updated ->
+                                    viewModel.updateTimerPresetSlot(idx, updated)
+                                },
+                                onPauseTimer = { viewModel.pauseTimer(it) },
+                                onResumeTimer = { viewModel.resumeTimer(it) },
+                                onAddOneMinute = { viewModel.addOneMinuteToTimer(it) },
+                                onUpdateTimerLabel = { id, label -> viewModel.updateTimerLabel(id, label) },
+                                onDeleteTimer = { viewModel.deleteTimer(it) }
+                            )
+                        }
+
+                        BurstDestination.SETTINGS -> {
+                            SettingsScreen(
+                                showImUpButton = showImUpButton,
+                                maxBurstAlarms = maxBurstAlarms,
+                                themeMode = prefs.themeMode,
+                                timeFormatMode = prefs.timeFormatMode,
+                                alarmSoundTitle = prefs.alarmSoundTitle,
+                                permissionStatus = permissionStatus,
+                                onToggleShowImUpButton = { viewModel.setShowImUpButton(it) },
+                                onSelectMaxBurstAlarms = { newMax ->
+                                    viewModel.setMaxBurstAlarms(newMax)
+                                    val maxDur = (newMax - 1).coerceAtLeast(1) * dialState.intervalMin
+                                    if (dialState.durationMin > maxDur) {
+                                        dialState = dialState.copy(durationMin = maxDur)
+                                    }
+                                },
+                                onSelectThemeMode = { viewModel.setThemeMode(it) },
+                                onSelectTimeFormatMode = { viewModel.setTimeFormatMode(it) },
+                                onPickAlarmSound = handlePickAlarmSound,
+                                onFixPermission = handleFixPermission
+                            )
+                        }
+                    }
+
+                    // Top-floating Snackbar positioned cleanly for portrait & compact landscape headers
+                    SnackbarHost(
+                        hostState = snackbarHostState,
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(
+                                top = if (isWideHorizontal) 10.dp else 14.dp,
+                                start = 16.dp,
+                                end = 16.dp
+                            )
+                    )
+                }
+            }
         }
     }
 
@@ -672,59 +776,7 @@ fun BurstApp(
         )
     }
 
-    if (showDialSettingsSheet) {
-        SettingsSheet(
-            showImUpButton = showImUpButton,
-            maxBurstAlarms = maxBurstAlarms,
-            themeMode = prefs.themeMode,
-            timeFormatMode = prefs.timeFormatMode,
-            alarmSoundTitle = prefs.alarmSoundTitle,
-            permissionStatus = permissionStatus,
-            onToggleShowImUpButton = { viewModel.setShowImUpButton(it) },
-            onSelectMaxBurstAlarms = { newMax ->
-                viewModel.setMaxBurstAlarms(newMax)
-                val maxDur = (newMax - 1).coerceAtLeast(1) * dialState.intervalMin
-                if (dialState.durationMin > maxDur) {
-                    dialState = dialState.copy(durationMin = maxDur)
-                }
-            },
-            onSelectThemeMode = { viewModel.setThemeMode(it) },
-            onSelectTimeFormatMode = { viewModel.setTimeFormatMode(it) },
-            onPickAlarmSound = {
-                val existingUri = prefs.alarmSoundUri
-                    .takeIf { it.isNotBlank() }
-                    ?.let { runCatching { Uri.parse(it) }.getOrNull() }
-                    ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-                val pickerIntent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
-                    putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM)
-                    putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "Select Alarm Sound")
-                    putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
-                    putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
-                    putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, existingUri)
-                }
-                runCatching { ringtonePickerLauncher.launch(pickerIntent) }
-            },
-            onFixPermission = {
-                when {
-                    !permissionStatus.notificationsGranted -> {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasRequestedNotifRuntime) {
-                            hasRequestedNotifRuntime = true
-                            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                        } else {
-                            AlarmPermissionHelper.openNotificationSettings(context)
-                        }
-                    }
-                    !permissionStatus.exactAlarmGranted -> {
-                        AlarmPermissionHelper.openExactAlarmSettings(context)
-                    }
-                    !permissionStatus.fullScreenIntentGranted -> {
-                        AlarmPermissionHelper.openFullScreenIntentSettings(context)
-                    }
-                }
-            },
-            onDismiss = { showDialSettingsSheet = false }
-        )
-    }
+
 
     val overlapConflict = pendingOverlap
     if (overlapConflict != null) {

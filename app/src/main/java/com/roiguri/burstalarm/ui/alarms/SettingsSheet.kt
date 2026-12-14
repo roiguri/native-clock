@@ -5,16 +5,19 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -48,7 +51,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.roiguri.burstalarm.alarm.AlarmPermissionStatus
 import com.roiguri.burstalarm.model.TimeFormatMode
+import com.roiguri.burstalarm.ui.AdaptiveLayoutMath
 import com.roiguri.burstalarm.ui.AdaptiveWideModalDialog
+import com.roiguri.burstalarm.ui.BurstWindowLayout
 import com.roiguri.burstalarm.ui.designsystem.BurstIconBadge
 import com.roiguri.burstalarm.ui.designsystem.BurstInsetDivider
 import com.roiguri.burstalarm.ui.designsystem.BurstSectionCard
@@ -60,6 +65,221 @@ import com.roiguri.burstalarm.ui.designsystem.rememberAntiBounceSheetNestedScrol
 import com.roiguri.burstalarm.ui.rememberUseLandscapeModalLayout
 import com.roiguri.burstalarm.ui.theme.AppThemeMode
 import com.roiguri.burstalarm.ui.theme.BurstColors
+
+/**
+ * Full-screen Settings destination hosted in the main 3-tab navigation shell.
+ * Adapts cleanly across portrait, centered tablet, and 2-column landscape layouts.
+ */
+@Composable
+fun SettingsScreen(
+    showImUpButton: Boolean,
+    maxBurstAlarms: Int,
+    themeMode: AppThemeMode,
+    timeFormatMode: TimeFormatMode,
+    alarmSoundTitle: String,
+    permissionStatus: AlarmPermissionStatus,
+    onToggleShowImUpButton: (Boolean) -> Unit,
+    onSelectMaxBurstAlarms: (Int) -> Unit,
+    onSelectThemeMode: (AppThemeMode) -> Unit,
+    onSelectTimeFormatMode: (TimeFormatMode) -> Unit,
+    onPickAlarmSound: () -> Unit,
+    onFixPermission: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val appVersion = remember(context) {
+        runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName
+        }.getOrNull().orEmpty()
+    }
+
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxSize()
+            .background(BurstColors.Surface)
+    ) {
+        val windowLayout = AdaptiveLayoutMath.resolveWindowLayout(maxWidth.value, maxHeight.value)
+        val isWide = windowLayout.isWideHorizontal
+        val isCompactLandscape = windowLayout == BurstWindowLayout.LANDSCAPE_COMPACT
+
+        if (isWide) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = if (isCompactLandscape) 18.dp else 24.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = if (isCompactLandscape) 8.dp else 14.dp, bottom = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "Settings",
+                        fontSize = if (isCompactLandscape) 20.sp else 24.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = (-0.4).sp,
+                        color = BurstColors.OnSurface
+                    )
+                    Text(
+                        text = "Sound, dial behavior & appearance",
+                        fontSize = 12.5.sp,
+                        color = BurstColors.OnSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState())
+                        .padding(bottom = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(if (isCompactLandscape) 12.dp else 18.dp),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(if (isCompactLandscape) 10.dp else 16.dp)
+                    ) {
+                        AlarmsSettingsSection(
+                            alarmSoundTitle = alarmSoundTitle,
+                            showImUpButton = showImUpButton,
+                            compact = isCompactLandscape,
+                            onPickAlarmSound = onPickAlarmSound,
+                            onToggleShowImUpButton = onToggleShowImUpButton
+                        )
+                        DialBurstsSettingsSection(
+                            maxBurstAlarms = maxBurstAlarms,
+                            compact = isCompactLandscape,
+                            onSelectMaxBurstAlarms = onSelectMaxBurstAlarms
+                        )
+                    }
+
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(if (isCompactLandscape) 10.dp else 16.dp)
+                    ) {
+                        DisplaySettingsSection(
+                            themeMode = themeMode,
+                            timeFormatMode = timeFormatMode,
+                            compact = isCompactLandscape,
+                            onSelectThemeMode = onSelectThemeMode,
+                            onSelectTimeFormatMode = onSelectTimeFormatMode
+                        )
+                        ReliabilitySettingsSection(
+                            permissionStatus = permissionStatus,
+                            compact = isCompactLandscape,
+                            onFixPermission = onFixPermission
+                        )
+                        if (appVersion.isNotBlank()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(end = 4.dp),
+                                contentAlignment = Alignment.CenterEnd
+                            ) {
+                                Text(
+                                    text = "Burst Alarm · v$appVersion",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = BurstColors.Outline.copy(alpha = 0.75f)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            val horizontalPad = if (windowLayout == BurstWindowLayout.MEDIUM_CENTERED) {
+                BurstTokens.ScreenPaddingHorizontalMedium
+            } else {
+                BurstTokens.ScreenPaddingHorizontal
+            }
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.TopCenter
+            ) {
+                Column(
+                    modifier = Modifier
+                        .then(
+                            if (windowLayout == BurstWindowLayout.MEDIUM_CENTERED) {
+                                Modifier.widthIn(max = 560.dp)
+                            } else {
+                                Modifier
+                            }
+                        )
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = horizontalPad)
+                        .padding(top = 12.dp, bottom = 28.dp),
+                    verticalArrangement = Arrangement.spacedBy(20.dp)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Settings",
+                            fontSize = 24.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = (-0.4).sp,
+                            color = BurstColors.OnSurface
+                        )
+                        Text(
+                            text = "Sound, dial behavior & appearance",
+                            fontSize = 13.sp,
+                            color = BurstColors.OnSurfaceVariant
+                        )
+                    }
+
+                    AlarmsSettingsSection(
+                        alarmSoundTitle = alarmSoundTitle,
+                        showImUpButton = showImUpButton,
+                        compact = false,
+                        onPickAlarmSound = onPickAlarmSound,
+                        onToggleShowImUpButton = onToggleShowImUpButton
+                    )
+
+                    DialBurstsSettingsSection(
+                        maxBurstAlarms = maxBurstAlarms,
+                        compact = false,
+                        onSelectMaxBurstAlarms = onSelectMaxBurstAlarms
+                    )
+
+                    DisplaySettingsSection(
+                        themeMode = themeMode,
+                        timeFormatMode = timeFormatMode,
+                        compact = false,
+                        onSelectThemeMode = onSelectThemeMode,
+                        onSelectTimeFormatMode = onSelectTimeFormatMode
+                    )
+
+                    ReliabilitySettingsSection(
+                        permissionStatus = permissionStatus,
+                        compact = false,
+                        onFixPermission = onFixPermission
+                    )
+
+                    if (appVersion.isNotBlank()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 2.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Burst Alarm · v$appVersion",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = BurstColors.Outline.copy(alpha = 0.75f)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

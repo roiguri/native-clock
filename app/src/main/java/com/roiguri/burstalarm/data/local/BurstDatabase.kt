@@ -8,12 +8,13 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
-    entities = [AlarmClusterEntity::class, AlarmInstanceEntity::class],
-    version = 2,
+    entities = [AlarmClusterEntity::class, AlarmInstanceEntity::class, TimerEntity::class],
+    version = 3,
     exportSchema = false
 )
 abstract class BurstDatabase : RoomDatabase() {
     abstract fun alarmDao(): AlarmDao
+    abstract fun timerDao(): TimerDao
 
     companion object {
         @Volatile
@@ -25,6 +26,24 @@ abstract class BurstDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `timers` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `label` TEXT NOT NULL,
+                        `initialDurationMs` INTEGER NOT NULL,
+                        `remainingMs` INTEGER NOT NULL,
+                        `endEpochMs` INTEGER NOT NULL,
+                        `status` TEXT NOT NULL,
+                        `createdAtMs` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun getInstance(context: Context): BurstDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -32,7 +51,7 @@ abstract class BurstDatabase : RoomDatabase() {
                     BurstDatabase::class.java,
                     "burst_alarm.db"
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .build()
                     .also { INSTANCE = it }
             }

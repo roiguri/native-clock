@@ -4,6 +4,8 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import com.roiguri.burstalarm.data.local.BurstDatabase
+import com.roiguri.burstalarm.timer.ActiveTimerNotifier
+import com.roiguri.burstalarm.timer.TimerScheduler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -18,9 +20,13 @@ class BootRescheduleReceiver : BroadcastReceiver() {
         val appContext = context.applicationContext
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                val dao = BurstDatabase.getInstance(appContext).alarmDao()
-                val clusters = dao.getAllClustersOnce().map { it.toDomain() }
+                val db = BurstDatabase.getInstance(appContext)
+                val clusters = db.alarmDao().getAllClustersOnce().map { it.toDomain() }
                 BurstAlarmScheduler(appContext).rescheduleAll(clusters)
+
+                val timers = db.timerDao().getAllTimersOnce().map { it.toDomain() }
+                TimerScheduler(appContext).rescheduleAll(timers)
+                ActiveTimerNotifier.sync(appContext, timers)
             } finally {
                 pendingResult.finish()
             }

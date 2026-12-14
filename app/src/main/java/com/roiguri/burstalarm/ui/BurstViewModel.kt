@@ -1,10 +1,12 @@
 package com.roiguri.burstalarm.ui
 
 import android.app.Application
+import android.content.Intent
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.roiguri.burstalarm.alarm.BurstAlarmScheduler
 import com.roiguri.burstalarm.data.AlarmRepository
+import com.roiguri.burstalarm.data.TimerRepository
 import com.roiguri.burstalarm.data.local.BurstDatabase
 import com.roiguri.burstalarm.data.preferences.UserPreferences
 import com.roiguri.burstalarm.data.preferences.UserPreferencesRepository
@@ -12,6 +14,13 @@ import com.roiguri.burstalarm.model.AlarmCluster
 import com.roiguri.burstalarm.model.BurstPreset
 import com.roiguri.burstalarm.model.DialState
 import com.roiguri.burstalarm.model.TimeFormatMode
+import com.roiguri.burstalarm.model.TimerItem
+import com.roiguri.burstalarm.model.TimerPreset
+import com.roiguri.burstalarm.model.TimerStatus
+import com.roiguri.burstalarm.timer.ActiveTimerNotifier
+import com.roiguri.burstalarm.timer.TimerIntentExtras
+import com.roiguri.burstalarm.timer.TimerRingingService
+import com.roiguri.burstalarm.timer.TimerScheduler
 import com.roiguri.burstalarm.ui.theme.AppThemeMode
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -20,13 +29,24 @@ import kotlinx.coroutines.launch
 
 class BurstViewModel(application: Application) : AndroidViewModel(application) {
 
+    private val db = BurstDatabase.getInstance(application)
+    private val prefsRepo = UserPreferencesRepository(application)
     private val repository = AlarmRepository(
-        dao = BurstDatabase.getInstance(application).alarmDao(),
-        prefsRepo = UserPreferencesRepository(application),
+        dao = db.alarmDao(),
+        prefsRepo = prefsRepo,
         scheduler = BurstAlarmScheduler(application)
     )
+    private val timerRepository = TimerRepository(dao = db.timerDao())
+    private val timerScheduler = TimerScheduler(application)
 
     val clusters: StateFlow<List<AlarmCluster>> = repository.clustersFlow
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyList()
+        )
+
+    val timers: StateFlow<List<TimerItem>> = timerRepository.timersFlow
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
@@ -43,6 +63,7 @@ class BurstViewModel(application: Application) : AndroidViewModel(application) {
     init {
         viewModelScope.launch {
             repository.seedInitialDataIfNeeded()
+            ActiveTimerNotifier.sync(getApplication(), timerRepository.getAllTimersOnce())
         }
     }
 
@@ -212,6 +233,108 @@ class BurstViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repository.saveDialPosition(state.startMin, state.durationMin, state.intervalMin)
         }
+    }
+
+    // --- Timers ---
+
+    fun startNewTimer(durationSeconds: Int, label: String = "") {
+        val safeSec = durationSeconds.coerceAtLeast(1)
+        viewModelScope.launch {
+            val trimmed = label.trim()
+            val created = timerRepository.startNewTimer(
+                durationMs = safeSec * 1000L,
+                label = trimmed
+            )
+            timerScheduler.scheduleTimer(created)
+            if (trimmed.isNotEmpty()) {
+                prefsRepo.recordTimerLabel(trimmed)
+            }
+            ActiveTimerNotifier.sync(getApplication(), timerRepository.getAllTimersOnce())
+        }
+    }
+
+    fun startTimerPreset(preset: TimerPreset) {
+        startNewTimer(durationSeconds = preset.durationSeconds, label = preset.label)
+    }
+
+    fun pauseTimer(timer: TimerItem) {
+        viewModelScope.launch {
+            timerScheduler.cancelTimer(timer.id)
+            timerRepository.pauseTimer(timer)
+            ActiveTimerNotifier.sync(getApplication(), timerRepository.getAllTimersOnce())
+        }
+    }
+
+    fun resumeTimer(timer: TimerItem) {
+        viewModelScope.launch {
+            val resumed = timerRepository.resumeTimer(timer)
+            timerScheduler.scheduleTimer(resumed)
+            ActiveTimerNotifier.sync(getApplication(), timerRepository.getAllTimersOnce())
+        }
+    }
+
+    fun addOneMinuteToTimer(timer: TimerItem) {
+        viewModelScope.launch {
+            if (timer.status == TimerStatus.RINGING) {
+                val intent = Intent(getApplication(), TimerRingingService::class.java).apply {
+                    action = TimerRingingService.ACTION_ADD_ONE_MINUTE
+                    putExtra(TimerIntentExtras.EXTRA_TIMER_ID, timer.id)
+                }
+                runCatching { getApplication<Application>().startService(intent) }
+            } else {
+                val updated = timerRepository.addOneMinute(timer)
+                if (updated.status == TimerStatus.RUNNING) {
+                    timerScheduler.scheduleTimer(updated)
+                }
+                ActiveTimerNotifier.sync(getApplication(), timerRepository.getAllTimersOnce())
+            }
+        }
+    }
+
+    fun updateTimerLabel(timerId: Long, label: String) {
+        viewModelScope.launch {
+            val trimmed = label.trim()
+            timerRepository.updateLabel(timerId, trimmed)
+            if (trimmed.isNotEmpty()) {
+                prefsRepo.recordTimerLabel(trimmed)
+            }
+            ActiveTimerNotifier.sync(getApplication(), timerRepository.getAllTimersOnce())
+        }
+    }
+
+    fun deleteTimer(timer: TimerItem) {
+        viewModelScope.launch {
+            timerScheduler.cancelTimer(timer.id)
+            if (timer.status == TimerStatus.RINGING) {
+                val intent = Intent(getApplication(), TimerRingingService::class.java).apply {
+                    action = TimerRingingService.ACTION_DISMISS_TIMER
+                    putExtra(TimerIntentExtras.EXTRA_TIMER_ID, timer.id)
+                }
+                runCatching { getApplication<Application>().startService(intent) }
+            } else {
+                timerRepository.deleteTimer(timer.id)
+                ActiveTimerNotifier.sync(getApplication(), timerRepository.getAllTimersOnce())
+            }
+        }
+    }
+
+    fun updateTimerPresetSlot(slotIdx: Int, updated: TimerPreset?) {
+        viewModelScope.launch {
+            prefsRepo.updateTimerPresetSlotAtomically(slotIdx, updated)
+            val label = updated?.label?.trim().orEmpty()
+            if (label.isNotEmpty()) {
+                prefsRepo.recordTimerLabel(label)
+            }
+        }
+    }
+
+    fun togglePinTimerPresetSlot(slotIdx: Int): Boolean? {
+        val target = prefs.value.timerPresetSlots.getOrNull(slotIdx) ?: return null
+        val nextPinned = !target.isPinned
+        viewModelScope.launch {
+            prefsRepo.updateTimerPresetSlotAtomically(slotIdx, target.copy(isPinned = nextPinned))
+        }
+        return nextPinned
     }
 
     private suspend fun recordRecentPresetInternal(startMin: Int, count: Int, intervalMin: Int) {

@@ -12,6 +12,8 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.roiguri.burstalarm.model.BurstPreset
 import com.roiguri.burstalarm.model.DialState
 import com.roiguri.burstalarm.model.TimeFormatMode
+import com.roiguri.burstalarm.model.TimerMath
+import com.roiguri.burstalarm.model.TimerPreset
 import com.roiguri.burstalarm.ui.theme.AppThemeMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -34,7 +36,9 @@ data class UserPreferences(
     val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
     val timeFormatMode: TimeFormatMode = TimeFormatMode.SYSTEM,
     val alarmSoundUri: String = "",
-    val alarmSoundTitle: String = "Default alarm"
+    val alarmSoundTitle: String = "Default alarm",
+    val timerPresetSlots: List<TimerPreset?> = TimerPresetSlotsCodec.defaultSlots(),
+    val recentTimerLabels: List<String> = emptyList()
 ) {
     fun toDialState(): DialState = DialState(
         startMin = lastDialStartMin,
@@ -122,6 +126,118 @@ object PresetSlotsCodec {
     }
 }
 
+/**
+ * Pure-Kotlin serializer for the 4-slot quick-start timer presets list.
+ * Format: 4 records separated by '\n'; empty slot = "NULL";
+ * populated slot = "durationSeconds|isPinned|escapedLabel".
+ */
+object TimerPresetSlotsCodec {
+    private const val SLOT_COUNT = 4
+    private const val NULL_TOKEN = "NULL"
+
+    fun defaultSlots(): List<TimerPreset?> = listOf(
+        TimerPreset(durationSeconds = 60, label = "", isPinned = true),
+        TimerPreset(durationSeconds = 300, label = "", isPinned = true),
+        TimerPreset(durationSeconds = 600, label = "", isPinned = false),
+        TimerPreset(durationSeconds = 900, label = "", isPinned = false)
+    )
+
+    fun encode(slots: List<TimerPreset?>): String {
+        val padded = List(SLOT_COUNT) { idx -> slots.getOrNull(idx) }
+        return padded.joinToString("\n") { slot ->
+            if (slot == null) {
+                NULL_TOKEN
+            } else {
+                "${slot.durationSeconds.coerceIn(1, TimerMath.MAX_DURATION_SECONDS)}|${if (slot.isPinned) 1 else 0}|${escape(slot.label)}"
+            }
+        }
+    }
+
+    fun decode(raw: String?): List<TimerPreset?> {
+        if (raw.isNullOrBlank()) return defaultSlots()
+        val lines = raw.split("\n")
+        if (lines.size != SLOT_COUNT) return defaultSlots()
+        return lines.map { line ->
+            if (line == NULL_TOKEN) {
+                null
+            } else {
+                val parts = line.split("|", limit = 3)
+                if (parts.size < 2) return defaultSlots()
+                val durationSec = parts[0].toIntOrNull()?.coerceIn(1, TimerMath.MAX_DURATION_SECONDS)
+                    ?: return defaultSlots()
+                val pinned = parts[1] == "1"
+                val label = if (parts.size >= 3) unescape(parts[2]) else ""
+                TimerPreset(
+                    durationSeconds = durationSec,
+                    label = label,
+                    isPinned = pinned
+                )
+            }
+        }
+    }
+
+    private fun escape(s: String): String = s
+        .replace("\\", "\\\\")
+        .replace("\n", "\\n")
+        .replace("|", "\\p")
+
+    private fun unescape(s: String): String {
+        val out = StringBuilder(s.length)
+        var i = 0
+        while (i < s.length) {
+            if (s[i] == '\\' && i + 1 < s.length) {
+                when (s[i + 1]) {
+                    '\\' -> out.append('\\')
+                    'n' -> out.append('\n')
+                    'p' -> out.append('|')
+                    else -> out.append(s[i + 1])
+                }
+                i += 2
+            } else {
+                out.append(s[i])
+                i++
+            }
+        }
+        return out.toString()
+    }
+}
+
+/**
+ * Pure-Kotlin serializer for LRU timer tag autocomplete suggestions.
+ */
+object RecentTimerLabelsCodec {
+    fun encode(tags: List<String>): String = tags
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .take(16)
+        .joinToString("\n") { it.replace("\\", "\\\\").replace("\n", "\\n") }
+
+    fun decode(raw: String?): List<String> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return raw.split("\n")
+            .map { line ->
+                val out = StringBuilder(line.length)
+                var i = 0
+                while (i < line.length) {
+                    if (line[i] == '\\' && i + 1 < line.length) {
+                        when (line[i + 1]) {
+                            '\\' -> out.append('\\')
+                            'n' -> out.append('\n')
+                            else -> out.append(line[i + 1])
+                        }
+                        i += 2
+                    } else {
+                        out.append(line[i])
+                        i++
+                    }
+                }
+                out.toString().trim()
+            }
+            .filter { it.isNotEmpty() }
+            .take(16)
+    }
+}
+
 class UserPreferencesRepository(private val context: Context) {
 
     private object Keys {
@@ -137,6 +253,8 @@ class UserPreferencesRepository(private val context: Context) {
         val TIME_FORMAT_MODE = stringPreferencesKey("time_format_mode")
         val ALARM_SOUND_URI = stringPreferencesKey("alarm_sound_uri")
         val ALARM_SOUND_TITLE = stringPreferencesKey("alarm_sound_title")
+        val TIMER_PRESET_SLOTS = stringPreferencesKey("timer_preset_slots")
+        val RECENT_TIMER_LABELS = stringPreferencesKey("recent_timer_labels")
     }
 
     val preferencesFlow: Flow<UserPreferences> = context.burstPreferencesDataStore.data
@@ -156,7 +274,9 @@ class UserPreferencesRepository(private val context: Context) {
                 themeMode = AppThemeMode.fromStored(prefs[Keys.THEME_MODE]),
                 timeFormatMode = TimeFormatMode.fromStored(prefs[Keys.TIME_FORMAT_MODE]),
                 alarmSoundUri = prefs[Keys.ALARM_SOUND_URI] ?: "",
-                alarmSoundTitle = prefs[Keys.ALARM_SOUND_TITLE] ?: "Default alarm"
+                alarmSoundTitle = prefs[Keys.ALARM_SOUND_TITLE] ?: "Default alarm",
+                timerPresetSlots = TimerPresetSlotsCodec.decode(prefs[Keys.TIMER_PRESET_SLOTS]),
+                recentTimerLabels = RecentTimerLabelsCodec.decode(prefs[Keys.RECENT_TIMER_LABELS])
             )
         }
 
@@ -216,6 +336,26 @@ class UserPreferencesRepository(private val context: Context) {
         context.burstPreferencesDataStore.edit {
             it[Keys.ALARM_SOUND_URI] = uri
             it[Keys.ALARM_SOUND_TITLE] = title
+        }
+    }
+
+    suspend fun updateTimerPresetSlotAtomically(slotIdx: Int, updated: TimerPreset?) {
+        context.burstPreferencesDataStore.edit { prefs ->
+            val current = TimerPresetSlotsCodec.decode(prefs[Keys.TIMER_PRESET_SLOTS])
+            val replaced = current.mapIndexed { idx, existing -> if (idx == slotIdx) updated else existing }
+            val sortedNonNull = replaced.filterNotNull().sortedBy { it.durationSeconds }
+            val next = List(4) { idx -> sortedNonNull.getOrNull(idx) }
+            prefs[Keys.TIMER_PRESET_SLOTS] = TimerPresetSlotsCodec.encode(next)
+        }
+    }
+
+    suspend fun recordTimerLabel(label: String) {
+        val trimmed = label.trim()
+        if (trimmed.isEmpty()) return
+        context.burstPreferencesDataStore.edit { prefs ->
+            val current = RecentTimerLabelsCodec.decode(prefs[Keys.RECENT_TIMER_LABELS])
+            val next = TimerMath.recordRecentTag(current, trimmed)
+            prefs[Keys.RECENT_TIMER_LABELS] = RecentTimerLabelsCodec.encode(next)
         }
     }
 }

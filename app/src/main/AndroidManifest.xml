@@ -40,13 +40,35 @@
             android:turnScreenOn="true"
             android:theme="@style/Theme.BurstAlarm" />
 
+        <activity
+            android:name=".timer.TimerRingingActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:theme="@style/Theme.BurstAlarm" />
+
         <service
             android:name=".alarm.AlarmRingingService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
 
+        <service
+            android:name=".timer.TimerRingingService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+
         <receiver
             android:name=".alarm.AlarmTriggerReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".timer.TimerTriggerReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".timer.ActiveTimerActionReceiver"
             android:exported="false" />
 
         <receiver

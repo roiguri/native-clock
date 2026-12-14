@@ -112,7 +112,6 @@ fun AlarmsScreen(
     onTogglePinPresetSlot: (Int) -> Unit,
     onOpenPresetsSheet: (Int) -> Unit,
     onOpenBurstsSheet: () -> Unit,
-    onOpenDialSettings: () -> Unit,
     companionPane: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -170,11 +169,24 @@ fun AlarmsScreen(
                         },
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(40.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Alarms",
+                                fontSize = 24.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = (-0.4).sp,
+                                color = BurstColors.OnSurface
+                            )
+                        }
+
                         Spacer(modifier = Modifier.height(6.dp))
-
-                        AlarmsPortraitTopBar(onOpenDialSettings = onOpenDialSettings)
-
-                        Spacer(modifier = Modifier.height(8.dp))
 
                         ActiveAlarmsStatusPill(
                             activeCount = activeCount,
@@ -372,8 +384,7 @@ fun AlarmsScreen(
                                 activeCount = activeCount,
                                 nextAlarmSummary = nextAlarmSummary,
                                 tight = isTightLandscape,
-                                onOpenBurstsSheet = onOpenBurstsSheet,
-                                onOpenDialSettings = onOpenDialSettings
+                                onOpenBurstsSheet = onOpenBurstsSheet
                             )
 
                             if (hasPrimaryBanner || editingSummary != null) {
@@ -457,8 +468,7 @@ fun AlarmsScreen(
                         alarmVolumeStatus = alarmVolumeStatus,
                         onOpenBurstsSheet = onOpenBurstsSheet,
                         onFixPermission = onFixPermission,
-                        onAdjustAlarmVolume = onAdjustAlarmVolume,
-                        onOpenDialSettings = onOpenDialSettings
+                        onAdjustAlarmVolume = onAdjustAlarmVolume
                     )
 
                     Row(
@@ -578,54 +588,11 @@ fun AlarmsScreen(
 }
 
 @Composable
-private fun AlarmsPortraitTopBar(
-    onOpenDialSettings: () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(48.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .background(BurstColors.SecondaryFixed.copy(alpha = 0.45f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Alarm,
-                    contentDescription = null,
-                    tint = BurstColors.Primary,
-                    modifier = Modifier.size(19.dp)
-                )
-            }
-            Text(
-                text = "Burst Alarm",
-                fontSize = 21.sp,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = (-0.4).sp,
-                color = BurstColors.OnSurface
-            )
-        }
-
-        SettingsIconButton(onClick = onOpenDialSettings, compact = false)
-    }
-}
-
-@Composable
 private fun AlarmsMergedLandscapeHeader(
     activeCount: Int,
     nextAlarmSummary: String,
     tight: Boolean,
-    onOpenBurstsSheet: () -> Unit,
-    onOpenDialSettings: () -> Unit
+    onOpenBurstsSheet: () -> Unit
 ) {
     val compactSummary = remember(nextAlarmSummary) {
         nextAlarmSummary.replace(" · in ", " · ")
@@ -635,38 +602,19 @@ private fun AlarmsMergedLandscapeHeader(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 38.dp),
+            .heightIn(min = 34.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(30.dp)
-                    .clip(CircleShape)
-                    .background(BurstColors.SecondaryFixed.copy(alpha = 0.48f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Alarm,
-                    contentDescription = null,
-                    tint = BurstColors.Primary,
-                    modifier = Modifier.size(16.dp)
-                )
-            }
-            Text(
-                text = if (tight) "Burst" else "Burst Alarm",
-                fontSize = if (tight) 15.5.sp else 17.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = (-0.35).sp,
-                color = BurstColors.OnSurface,
-                maxLines = 1,
-                softWrap = false
-            )
-        }
+        Text(
+            text = "Alarms",
+            fontSize = if (tight) 18.sp else 20.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = (-0.4).sp,
+            color = BurstColors.OnSurface,
+            maxLines = 1,
+            softWrap = false
+        )
 
         Spacer(modifier = Modifier.width(8.dp))
 
@@ -732,8 +680,6 @@ private fun AlarmsMergedLandscapeHeader(
                     modifier = Modifier.size(14.dp)
                 )
             }
-
-            SettingsIconButton(onClick = onOpenDialSettings, compact = true)
         }
     }
 }
@@ -747,13 +693,12 @@ private fun AlarmsExpandedTopBar(
     alarmVolumeStatus: AlarmVolumeStatus,
     onOpenBurstsSheet: () -> Unit,
     onFixPermission: () -> Unit,
-    onAdjustAlarmVolume: () -> Unit,
-    onOpenDialSettings: () -> Unit
+    onAdjustAlarmVolume: () -> Unit
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(48.dp),
+            .height(40.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -761,32 +706,13 @@ private fun AlarmsExpandedTopBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(CircleShape)
-                        .background(BurstColors.SecondaryFixed.copy(alpha = 0.48f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Alarm,
-                        contentDescription = null,
-                        tint = BurstColors.Primary,
-                        modifier = Modifier.size(19.dp)
-                    )
-                }
-                Text(
-                    text = "Burst Alarm",
-                    fontSize = 21.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = (-0.4).sp,
-                    color = BurstColors.OnSurface
-                )
-            }
+            Text(
+                text = "Alarms",
+                fontSize = 24.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = (-0.4).sp,
+                color = BurstColors.OnSurface
+            )
 
             val chipModifier = Modifier
                 .clip(CircleShape)
@@ -901,37 +827,6 @@ private fun AlarmsExpandedTopBar(
                     )
                 }
             }
-
-            SettingsIconButton(onClick = onOpenDialSettings, compact = false)
-        }
-    }
-}
-
-@Composable
-private fun SettingsIconButton(
-    onClick: () -> Unit,
-    compact: Boolean
-) {
-    Box(
-        modifier = Modifier
-            .size(if (compact) 38.dp else 48.dp)
-            .clip(CircleShape)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        Box(
-            modifier = Modifier
-                .size(if (compact) 32.dp else 36.dp)
-                .clip(CircleShape)
-                .background(BurstColors.SurfaceLow),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Tune,
-                contentDescription = "Dial settings",
-                tint = BurstColors.OnSurfaceVariant,
-                modifier = Modifier.size(if (compact) 16.dp else 18.dp)
-            )
         }
     }
 }
@@ -1844,8 +1739,7 @@ private fun AlarmsScreenLandscapePreview() {
             onApplyPreset = {},
             onTogglePinPresetSlot = {},
             onOpenPresetsSheet = {},
-            onOpenBurstsSheet = {},
-            onOpenDialSettings = {}
+            onOpenBurstsSheet = {}
         )
     }
 }

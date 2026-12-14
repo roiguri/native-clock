@@ -114,10 +114,10 @@ Always respect `WindowInsets.systemBars.union(WindowInsets.displayCutout)` and `
 - **Touch Targets & Semantics:** Minimum `48.dp` interactive targets (`minimumInteractiveComponentSize()`), explicit `Role` (`Role.Button`, `Role.Switch`, `Role.RadioButton`), and meaningful `contentDescription`s.
 - **Safe Destructive Actions:** Require explicit confirmation before deleting items or clearing/overwriting user-pinned data.
 - **No Demo Data on First Launch:** Empty states should be clean, calm, and actionable—never seed fake alarms/timers on fresh install.
-- **Consistent Multi-Screen Navigation (Upcoming Screens):**
-  - All top-level screens share the `BurstColors.Surface` canvas and consistent top bar spacing.
-  - Use a single adaptive navigation container (bottom pill bar on compact portrait, compact navigation rail on landscape/expanded) styled with `SurfaceLowest` / `SurfaceLow` + `Primary` active pill + `SubtleHairline` divider.
-  - Keep global actions (like Settings) accessible consistently across screens without duplicating per-screen chrome.
+- **Multi-Screen Navigation Shell (`ui/navigation/BurstNavigation.kt`):**
+  - Top-level destinations: `Alarms`, `Timers`, `Settings` (moving Settings to the bottom bar keeps top bars clean and uncluttered).
+  - Portrait (`PORTRAIT_COMPACT`, `MEDIUM_CENTERED`): native Material 3 `NavigationBar` (`BurstBottomNavigationBar`) on `BurstColors.Surface` with `1.dp` top `SubtleHairline` divider, `PrimaryFixed` active pill indicator, `Primary` selected icon/label, and `CLOCK_TICK` haptics.
+  - Landscape / Tablet (`LANDSCAPE_COMPACT`, `MEDIUM_SPLIT`, `EXPANDED_TWO_PANE`): compact start-edge Material 3 `NavigationRail` (`BurstNavigationRail`) with `1.dp` trailing `SubtleHairline` divider to preserve vertical space.
 
 ---
 
