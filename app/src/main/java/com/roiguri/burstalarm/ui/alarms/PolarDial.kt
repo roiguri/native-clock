@@ -164,8 +164,8 @@ fun PolarDial(
         label = "sweepGlowAlpha"
     )
 
-    val dialScale = (dialSize.value / 368f).coerceIn(0.72f, 1.0f)
-    val hubSize = (138f * dialScale).dp.coerceAtLeast(122.dp)
+    val dialScale = (dialSize.value / 368f).coerceIn(0.64f, 1.0f)
+    val hubSize = (138f * dialScale).dp.coerceAtLeast(if (dialSize >= 265.dp) 122.dp else 110.dp)
 
     // Hoist theme colors outside Canvas DrawScope for dynamic Light/Dark support
     val colorOnSurfaceVariant = BurstColors.OnSurfaceVariant
@@ -712,7 +712,7 @@ fun PolarDial(
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(if (hubSize >= 122.dp) 12.dp else 8.dp))
 
             // Prominent Set / Update Pill CTA inside Hub
             val setBg by animateColorAsState(
@@ -741,8 +741,8 @@ fun PolarDial(
 
             Row(
                 modifier = Modifier
-                    .width(102.dp)
-                    .height(36.dp)
+                    .width(if (hubSize >= 122.dp) 102.dp else 90.dp)
+                    .height(if (hubSize >= 122.dp) 36.dp else 33.dp)
                     .shadow(
                         elevation = if (armConfirmationText != null && armFeedbackIsWarning) 0.dp else 4.dp,
                         shape = CircleShape,

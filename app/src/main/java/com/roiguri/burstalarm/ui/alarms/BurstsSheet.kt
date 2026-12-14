@@ -14,12 +14,16 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -56,6 +60,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -79,13 +85,22 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.roiguri.burstalarm.model.AlarmCluster
+import com.roiguri.burstalarm.ui.AdaptiveEndSideSheet
+import com.roiguri.burstalarm.ui.AdaptiveWideModalDialog
+import com.roiguri.burstalarm.ui.rememberUseLandscapeModalLayout
 import com.roiguri.burstalarm.ui.theme.BurstColors
 import com.roiguri.burstalarm.ui.theme.LocalIs24Hour
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+
+private val LongSetSaver = listSaver<Set<Long>, Long>(
+    save = { it.toList() },
+    restore = { it.toSet() }
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -104,69 +119,184 @@ fun BurstsSheet(
     onDeleteCluster: (Long) -> Unit,
     onRearmCluster: (Long) -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    // Start all active bursts collapsed by default
-    var expandedIds by remember { mutableStateOf(emptySet<Long>()) }
-    var editingTimeCluster by remember { mutableStateOf<AlarmCluster?>(null) }
-    var pendingDeleteCluster by remember { mutableStateOf<AlarmCluster?>(null) }
-    var historyOpen by remember { mutableStateOf(false) }
+    val useLandscapeModal = rememberUseLandscapeModalLayout()
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = BurstColors.Surface,
-        shape = RoundedCornerShape(topStart = 36.dp, topEnd = 36.dp)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp)
+    if (useLandscapeModal) {
+        AdaptiveEndSideSheet(onDismissRequest = onDismiss) {
+            BurstsPaneBody(
+                activeClusters = activeClusters,
+                archivedClusters = archivedClusters,
+                nowMinuteOfDay = nowMinuteOfDay,
+                compact = true,
+                showDoneButton = true,
+                onDismiss = onDismiss,
+                onToggleCluster = onToggleCluster,
+                onToggleInstance = onToggleInstance,
+                onToggleRepeatDay = onToggleRepeatDay,
+                onToggleCascade = onToggleCascade,
+                onUpdateClusterTime = onUpdateClusterTime,
+                onEditOnDial = onEditOnDial,
+                onArchiveCluster = onArchiveCluster,
+                onDeleteCluster = onDeleteCluster,
+                onRearmCluster = onRearmCluster,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 18.dp, vertical = 14.dp)
+            )
+        }
+    } else {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = onDismiss,
+            sheetState = sheetState,
+            containerColor = BurstColors.Surface,
+            shape = RoundedCornerShape(topStart = 36.dp, topEnd = 36.dp)
         ) {
-            // Stitch Minimal Pixel Sheet Header
-            Row(
+            BurstsPaneBody(
+                activeClusters = activeClusters,
+                archivedClusters = archivedClusters,
+                nowMinuteOfDay = nowMinuteOfDay,
+                compact = false,
+                showDoneButton = true,
+                onDismiss = onDismiss,
+                onToggleCluster = onToggleCluster,
+                onToggleInstance = onToggleInstance,
+                onToggleRepeatDay = onToggleRepeatDay,
+                onToggleCascade = onToggleCascade,
+                onUpdateClusterTime = onUpdateClusterTime,
+                onEditOnDial = onEditOnDial,
+                onArchiveCluster = onArchiveCluster,
+                onDeleteCluster = onDeleteCluster,
+                onRearmCluster = onRearmCluster,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 14.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp)
+            )
+        }
+    }
+}
+
+/**
+ * Persistent inline right-hand Active Bursts panel for wide tablet landscape windows.
+ */
+@Composable
+fun ActiveBurstsCompanionPane(
+    activeClusters: List<AlarmCluster>,
+    archivedClusters: List<AlarmCluster>,
+    nowMinuteOfDay: Int,
+    onToggleCluster: (Long) -> Unit,
+    onToggleInstance: (Long, Long) -> Unit,
+    onToggleRepeatDay: (Long, Int) -> Unit,
+    onToggleCascade: (Long) -> Unit,
+    onUpdateClusterTime: (Long, Int) -> Unit,
+    onEditOnDial: (Long) -> Unit,
+    onArchiveCluster: (Long) -> Unit,
+    onDeleteCluster: (Long) -> Unit,
+    onRearmCluster: (Long) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val paneShape = RoundedCornerShape(28.dp)
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .clip(paneShape)
+            .background(BurstColors.SurfaceLow)
+            .border(1.dp, BurstColors.SubtleHairline, paneShape)
+            .padding(18.dp)
+    ) {
+        BurstsPaneBody(
+            activeClusters = activeClusters,
+            archivedClusters = archivedClusters,
+            nowMinuteOfDay = nowMinuteOfDay,
+            compact = true,
+            showDoneButton = false,
+            onDismiss = {},
+            onToggleCluster = onToggleCluster,
+            onToggleInstance = onToggleInstance,
+            onToggleRepeatDay = onToggleRepeatDay,
+            onToggleCascade = onToggleCascade,
+            onUpdateClusterTime = onUpdateClusterTime,
+            onEditOnDial = onEditOnDial,
+            onArchiveCluster = onArchiveCluster,
+            onDeleteCluster = onDeleteCluster,
+            onRearmCluster = onRearmCluster,
+            modifier = Modifier.fillMaxSize()
+        )
+    }
+}
+
+@Composable
+private fun BurstsPaneBody(
+    activeClusters: List<AlarmCluster>,
+    archivedClusters: List<AlarmCluster>,
+    nowMinuteOfDay: Int,
+    compact: Boolean,
+    showDoneButton: Boolean,
+    onDismiss: () -> Unit,
+    onToggleCluster: (Long) -> Unit,
+    onToggleInstance: (Long, Long) -> Unit,
+    onToggleRepeatDay: (Long, Int) -> Unit,
+    onToggleCascade: (Long) -> Unit,
+    onUpdateClusterTime: (Long, Int) -> Unit,
+    onEditOnDial: (Long) -> Unit,
+    onArchiveCluster: (Long) -> Unit,
+    onDeleteCluster: (Long) -> Unit,
+    onRearmCluster: (Long) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    // Start all active bursts collapsed by default; preserve UI state across rotation
+    var expandedIds by rememberSaveable(stateSaver = LongSetSaver) { mutableStateOf(emptySet()) }
+    var editingTimeClusterId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var pendingDeleteClusterId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var historyOpen by rememberSaveable { mutableStateOf(false) }
+
+    Column(modifier = modifier) {
+        // Minimal Pixel Sheet Header
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = if (compact) 10.dp else 14.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = if (showDoneButton) 12.dp else 0.dp)
             ) {
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(end = 12.dp)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    Text(
+                        text = "Active Bursts",
+                        fontSize = if (compact) 19.sp else 22.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = (-0.4).sp,
+                        color = BurstColors.OnSurface
+                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(BurstColors.PrimaryFixed)
+                            .padding(horizontal = 9.dp, vertical = 3.dp)
                     ) {
                         Text(
-                            text = "Active Bursts",
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            letterSpacing = (-0.4).sp,
-                            color = BurstColors.OnSurface
+                            text = "${activeClusters.count { it.isEnabled && it.enabledCount > 0 }} armed",
+                            style = TextStyle(
+                                fontFamily = FontFamily.SansSerif,
+                                fontWeight = FontWeight.Medium,
+                                fontSize = if (compact) 11.sp else 11.5.sp,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            maxLines = 1,
+                            softWrap = false,
+                            color = BurstColors.Primary
                         )
-                        Box(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(BurstColors.PrimaryFixed)
-                                .padding(horizontal = 9.dp, vertical = 3.dp)
-                        ) {
-                            Text(
-                                text = "${activeClusters.count { it.isEnabled && it.enabledCount > 0 }} armed",
-                                style = TextStyle(
-                                    fontFamily = FontFamily.SansSerif,
-                                    fontWeight = FontWeight.Medium,
-                                    fontSize = 11.5.sp,
-                                    fontFeatureSettings = "tnum"
-                                ),
-                                maxLines = 1,
-                                softWrap = false,
-                                color = BurstColors.Primary
-                            )
-                        }
                     }
+                }
+                if (!compact || !showDoneButton) {
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = "Scheduled alarms & bursts",
@@ -174,13 +304,18 @@ fun BurstsSheet(
                         color = BurstColors.OnSurfaceVariant
                     )
                 }
+            }
 
+            if (showDoneButton) {
                 Box(
                     modifier = Modifier
                         .clip(CircleShape)
                         .background(BurstColors.SurfaceHigh)
                         .clickable(onClick = onDismiss)
-                        .padding(horizontal = 18.dp, vertical = 8.dp)
+                        .padding(
+                            horizontal = if (compact) 14.dp else 18.dp,
+                            vertical = if (compact) 7.dp else 8.dp
+                        )
                 ) {
                     Text(
                         text = "Done",
@@ -192,110 +327,114 @@ fun BurstsSheet(
                     )
                 }
             }
+        }
 
-            HorizontalDivider(color = BurstColors.SurfaceLow)
-            Spacer(modifier = Modifier.height(14.dp))
+        HorizontalDivider(color = BurstColors.SubtleHairline)
+        Spacer(modifier = Modifier.height(if (compact) 10.dp else 14.dp))
 
-            LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-                contentPadding = PaddingValues(bottom = 32.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                if (activeClusters.isEmpty()) {
-                    item {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(28.dp))
-                                .background(BurstColors.SurfaceLowest)
-                                .border(1.dp, BurstColors.SubtleHairline, RoundedCornerShape(28.dp))
-                                .padding(vertical = 32.dp, horizontal = 20.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "No active bursts. Sweep the dial to arm one.",
-                                fontSize = 13.5.sp,
-                                color = BurstColors.OnSurfaceVariant
-                            )
-                        }
-                    }
-                } else {
-                    items(activeClusters, key = { it.id }) { cluster ->
-                        val isExpanded = cluster.id in expandedIds
-                        ActiveClusterCard(
-                            cluster = cluster,
-                            nowMinuteOfDay = nowMinuteOfDay,
-                            isExpanded = isExpanded,
-                            onToggleExpand = {
-                                expandedIds = if (isExpanded) expandedIds - cluster.id else expandedIds + cluster.id
-                            },
-                            onToggleCluster = { onToggleCluster(cluster.id) },
-                            onToggleInstance = { instId -> onToggleInstance(cluster.id, instId) },
-                            onToggleRepeatDay = { day -> onToggleRepeatDay(cluster.id, day) },
-                            onToggleCascade = { onToggleCascade(cluster.id) },
-                            onTapTime = { editingTimeCluster = cluster },
-                            onEditOnDial = { onEditOnDial(cluster.id) },
-                            onArchive = { onArchiveCluster(cluster.id) },
-                            onDelete = { pendingDeleteCluster = cluster }
-                        )
-                    }
-                }
-
-                // Stitch Minimal Collapsible Recent Section
+        LazyColumn(
+            verticalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 14.dp),
+            contentPadding = PaddingValues(bottom = if (compact) 12.dp else 32.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(if (compact) Modifier.weight(1f) else Modifier)
+        ) {
+            if (activeClusters.isEmpty()) {
                 item {
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Row(
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .clickable { historyOpen = !historyOpen }
-                            .padding(horizontal = 4.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(BurstColors.SurfaceLowest)
+                            .border(1.dp, BurstColors.SubtleHairline, RoundedCornerShape(24.dp))
+                            .padding(vertical = if (compact) 24.dp else 32.dp, horizontal = 20.dp),
+                        contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "RECENT (${archivedClusters.size})",
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Medium,
-                            letterSpacing = 0.8.sp,
-                            color = BurstColors.Outline
-                        )
-                        Icon(
-                            imageVector = if (historyOpen) Icons.Rounded.KeyboardArrowDown else Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                            contentDescription = null,
-                            tint = BurstColors.Outline,
-                            modifier = Modifier.size(18.dp)
+                            text = "No active bursts. Sweep the dial to arm one.",
+                            fontSize = 13.5.sp,
+                            color = BurstColors.OnSurfaceVariant
                         )
                     }
                 }
+            } else {
+                items(activeClusters, key = { it.id }) { cluster ->
+                    val isExpanded = cluster.id in expandedIds
+                    ActiveClusterCard(
+                        cluster = cluster,
+                        nowMinuteOfDay = nowMinuteOfDay,
+                        isExpanded = isExpanded,
+                        onToggleExpand = {
+                            expandedIds = if (isExpanded) expandedIds - cluster.id else expandedIds + cluster.id
+                        },
+                        onToggleCluster = { onToggleCluster(cluster.id) },
+                        onToggleInstance = { instId -> onToggleInstance(cluster.id, instId) },
+                        onToggleRepeatDay = { day -> onToggleRepeatDay(cluster.id, day) },
+                        onToggleCascade = { onToggleCascade(cluster.id) },
+                        onTapTime = { editingTimeClusterId = cluster.id },
+                        onEditOnDial = { onEditOnDial(cluster.id) },
+                        onArchive = { onArchiveCluster(cluster.id) },
+                        onDelete = { pendingDeleteClusterId = cluster.id }
+                    )
+                }
+            }
 
-                if (historyOpen) {
-                    items(archivedClusters, key = { "arch_${it.id}" }) { cluster ->
-                        ArchivedClusterRow(
-                            cluster = cluster,
-                            onRearm = { onRearmCluster(cluster.id) },
-                            onDelete = { pendingDeleteCluster = cluster }
-                        )
-                    }
+            // Collapsible Recent Section
+            item {
+                Spacer(modifier = Modifier.height(2.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable { historyOpen = !historyOpen }
+                        .padding(horizontal = 4.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "RECENT (${archivedClusters.size})",
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        letterSpacing = 0.8.sp,
+                        color = BurstColors.Outline
+                    )
+                    Icon(
+                        imageVector = if (historyOpen) Icons.Rounded.KeyboardArrowDown else Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = BurstColors.Outline,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+
+            if (historyOpen) {
+                items(archivedClusters, key = { "arch_${it.id}" }) { cluster ->
+                    ArchivedClusterRow(
+                        cluster = cluster,
+                        onRearm = { onRearmCluster(cluster.id) },
+                        onDelete = { pendingDeleteClusterId = cluster.id }
+                    )
                 }
             }
         }
     }
 
-    val targetCluster = editingTimeCluster
+    val targetCluster = editingTimeClusterId?.let { id -> activeClusters.find { it.id == id } }
     if (targetCluster != null) {
         DirectTimeEditDialog(
             initialMinuteOfDay = targetCluster.firstMinute,
             title = if (targetCluster.isBurst) "Edit Burst Start Time" else "Edit Alarm Time",
             onConfirm = { newStartMin ->
                 onUpdateClusterTime(targetCluster.id, newStartMin)
-                editingTimeCluster = null
+                editingTimeClusterId = null
             },
-            onDismiss = { editingTimeCluster = null }
+            onDismiss = { editingTimeClusterId = null }
         )
     }
 
-    val deleteTarget = pendingDeleteCluster
+    val deleteTarget = pendingDeleteClusterId?.let { id ->
+        activeClusters.find { it.id == id } ?: archivedClusters.find { it.id == id }
+    }
     if (deleteTarget != null) {
         val is24Hour = LocalIs24Hour.current
         val rangeLabel = if (deleteTarget.isBurst) {
@@ -304,7 +443,7 @@ fun BurstsSheet(
             PolarDialMath.formatTime(deleteTarget.firstMinute, is24Hour)
         }
         AlertDialog(
-            onDismissRequest = { pendingDeleteCluster = null },
+            onDismissRequest = { pendingDeleteClusterId = null },
             containerColor = BurstColors.Surface,
             shape = RoundedCornerShape(28.dp),
             title = {
@@ -326,7 +465,7 @@ fun BurstsSheet(
                 Button(
                     onClick = {
                         onDeleteCluster(deleteTarget.id)
-                        pendingDeleteCluster = null
+                        pendingDeleteClusterId = null
                     },
                     shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(
@@ -338,7 +477,7 @@ fun BurstsSheet(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { pendingDeleteCluster = null }) {
+                TextButton(onClick = { pendingDeleteClusterId = null }) {
                     Text("Cancel", color = BurstColors.OnSurfaceVariant)
                 }
             }
@@ -368,13 +507,13 @@ fun DirectTimeEditDialog(
     val hourOptions = remember(is24Hour) { if (is24Hour) (0..23).toList() else (1..12).toList() }
     val minuteOptions = remember { (0..59).toList() }
 
-    var isPm by remember(initialMinuteOfDay) { mutableStateOf(initialIsPm) }
-    var selectedHour by remember(initialMinuteOfDay, is24Hour) { mutableIntStateOf(initialHourVal) }
-    var selectedMin by remember(initialMinuteOfDay) { mutableIntStateOf(initialMinVal) }
+    var isPm by rememberSaveable(initialMinuteOfDay) { mutableStateOf(initialIsPm) }
+    var selectedHour by rememberSaveable(initialMinuteOfDay, is24Hour) { mutableIntStateOf(initialHourVal) }
+    var selectedMin by rememberSaveable(initialMinuteOfDay) { mutableIntStateOf(initialMinVal) }
 
     // Scroll wheel by default (no auto-keyboard / no layout shift); extra tap on number enters typing mode
-    var isTypingMode by remember { mutableStateOf(false) }
-    var focusTargetField by remember { mutableStateOf(0) } // 0 = hour, 1 = minute
+    var isTypingMode by rememberSaveable { mutableStateOf(false) }
+    var focusTargetField by rememberSaveable { mutableIntStateOf(0) } // 0 = hour, 1 = minute
 
     var hourField by remember(initialMinuteOfDay, is24Hour) {
         val hStr = "%02d".format(initialHourVal)
@@ -437,6 +576,306 @@ fun DirectTimeEditDialog(
             else -> digitsOnly.takeLast(2)
         }
         return TextFieldValue(text = resolved, selection = TextRange(resolved.length))
+    }
+
+    val useLandscapeModal = rememberUseLandscapeModalLayout()
+
+    fun nudgeBy(delta: Int) {
+        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        val base = if (isValid) resolvedMinuteOfDay() else norm
+        val shifted = PolarDialMath.mod1440(base + delta)
+        val sh24 = shifted / 60
+        isPm = sh24 >= 12
+        val nextH = if (is24Hour) sh24 else if (sh24 % 12 == 0) 12 else sh24 % 12
+        val nextM = shifted % 60
+        selectedHour = nextH
+        selectedMin = nextM
+        val nh = "%02d".format(nextH)
+        val nm = "%02d".format(nextM)
+        hourField = TextFieldValue(nh, selection = TextRange(nh.length))
+        minField = TextFieldValue(nm, selection = TextRange(nm.length))
+    }
+
+    if (useLandscapeModal) {
+        AdaptiveWideModalDialog(
+            onDismissRequest = onDismiss,
+            maxDialogWidth = 520.dp
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = title,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = BurstColors.OnSurface
+                    )
+                    if (isTypingMode) {
+                        Text(
+                            text = "Back to scroll wheel",
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = BurstColors.Primary,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .clickable { isTypingMode = false }
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    } else {
+                        Text(
+                            text = "Scroll · Tap number to type",
+                            fontSize = 11.sp,
+                            color = BurstColors.Outline
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(18.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    // Left: compact scroll wheels (36dp row height) or typing inputs
+                    if (!isTypingMode) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                WheelNumberPicker(
+                                    items = hourOptions,
+                                    selectedValue = selectedHour,
+                                    itemHeight = 36.dp,
+                                    onValueChange = { selectedHour = it },
+                                    onTapSelected = {
+                                        focusTargetField = 0
+                                        isTypingMode = true
+                                    }
+                                )
+                                Spacer(modifier = Modifier.height(3.dp))
+                                Text(text = "Hour", fontSize = 10.5.sp, color = BurstColors.Outline)
+                            }
+                            Text(
+                                text = ":",
+                                fontSize = 26.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = BurstColors.OnSurfaceVariant,
+                                modifier = Modifier.padding(bottom = 16.dp)
+                            )
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                WheelNumberPicker(
+                                    items = minuteOptions,
+                                    selectedValue = selectedMin,
+                                    itemHeight = 36.dp,
+                                    onValueChange = { selectedMin = it },
+                                    onTapSelected = {
+                                        focusTargetField = 1
+                                        isTypingMode = true
+                                    }
+                                )
+                                Spacer(modifier = Modifier.height(3.dp))
+                                Text(text = "Minute", fontSize = 10.5.sp, color = BurstColors.Outline)
+                            }
+                            if (!is24Hour) {
+                                Column(
+                                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                                    modifier = Modifier.padding(bottom = 16.dp)
+                                ) {
+                                    listOf(false to "AM", true to "PM").forEach { (pmFlag, label) ->
+                                        val selected = isPm == pmFlag
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(if (selected) BurstColors.Primary else BurstColors.SurfaceLow)
+                                                .clickable {
+                                                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                                    isPm = pmFlag
+                                                }
+                                                .padding(horizontal = 10.dp, vertical = 7.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = label,
+                                                fontSize = 11.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = if (selected) Color.White else BurstColors.OnSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                TimeDigitBox(
+                                    value = hourField,
+                                    onValueChange = { incoming ->
+                                        val prev = hourField.text
+                                        val updated = applySmartDigits(prev, incoming)
+                                        hourField = updated
+                                        val h = updated.text.toIntOrNull()
+                                        val maxH = if (is24Hour) 23 else 12
+                                        val minH = if (is24Hour) 0 else 1
+                                        if (h != null && h in minH..maxH) {
+                                            selectedHour = h
+                                            if (updated.text.length == 2 && prev.length < 2) {
+                                                minFocus.requestFocus()
+                                            }
+                                        }
+                                    },
+                                    onFocusedSelectAll = {
+                                        hourField = hourField.copy(selection = TextRange(0, hourField.text.length))
+                                    },
+                                    isError = hourField.text.isNotEmpty() && !hourValid,
+                                    imeAction = ImeAction.Next,
+                                    onImeAction = { minFocus.requestFocus() },
+                                    focusRequester = hourFocus
+                                )
+                                Spacer(modifier = Modifier.height(3.dp))
+                                Text(
+                                    text = "Hour",
+                                    fontSize = 10.5.sp,
+                                    color = if (hourField.text.isNotEmpty() && !hourValid) Color(0xFFBA1A1A) else BurstColors.Outline
+                                )
+                            }
+                            Text(
+                                text = ":",
+                                fontSize = 26.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = BurstColors.OnSurfaceVariant,
+                                modifier = Modifier.padding(bottom = 16.dp)
+                            )
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                TimeDigitBox(
+                                    value = minField,
+                                    onValueChange = { incoming ->
+                                        val updated = applySmartDigits(minField.text, incoming)
+                                        minField = updated
+                                        val m = updated.text.toIntOrNull()
+                                        if (m != null && m in 0..59) {
+                                            selectedMin = m
+                                        }
+                                    },
+                                    onFocusedSelectAll = {
+                                        minField = minField.copy(selection = TextRange(0, minField.text.length))
+                                    },
+                                    isError = minField.text.isNotEmpty() && !minValid,
+                                    imeAction = ImeAction.Done,
+                                    onImeAction = {
+                                        if (isValid) onConfirm(resolvedMinuteOfDay())
+                                    },
+                                    focusRequester = minFocus
+                                )
+                                Spacer(modifier = Modifier.height(3.dp))
+                                Text(
+                                    text = "Minute",
+                                    fontSize = 10.5.sp,
+                                    color = if (minField.text.isNotEmpty() && !minValid) Color(0xFFBA1A1A) else BurstColors.Outline
+                                )
+                            }
+                            if (!is24Hour) {
+                                Column(
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    modifier = Modifier.padding(bottom = 16.dp)
+                                ) {
+                                    listOf(false to "AM", true to "PM").forEach { (pmFlag, label) ->
+                                        val selected = isPm == pmFlag
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(if (selected) BurstColors.Primary else BurstColors.SurfaceLow)
+                                                .clickable { isPm = pmFlag }
+                                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = label,
+                                                fontSize = 11.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = if (selected) Color.White else BurstColors.OnSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Right: 2x2 quick nudges + Cancel / Save actions
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf(listOf(-15, 15), listOf(-5, 5)).forEach { pair ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    pair.forEach { delta ->
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clip(CircleShape)
+                                                .background(BurstColors.SurfaceLow)
+                                                .clickable { nudgeBy(delta) }
+                                                .padding(vertical = 8.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = if (delta > 0) "+${delta}m" else "${delta}m",
+                                                style = TextStyle(
+                                                    fontFamily = FontFamily.SansSerif,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    fontSize = 12.sp,
+                                                    fontFeatureSettings = "tnum"
+                                                ),
+                                                color = BurstColors.OnSurface
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            TextButton(onClick = onDismiss) {
+                                Text("Cancel", color = BurstColors.OnSurfaceVariant)
+                            }
+                            Button(
+                                onClick = { if (isValid) onConfirm(resolvedMinuteOfDay()) },
+                                enabled = isValid,
+                                shape = CircleShape,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = BurstColors.Primary,
+                                    contentColor = Color.White
+                                )
+                            ) {
+                                Text("Save", fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return
     }
 
     AlertDialog(
@@ -722,12 +1161,12 @@ private fun WheelNumberPicker(
     items: List<Int>,
     selectedValue: Int,
     onValueChange: (Int) -> Unit,
-    onTapSelected: () -> Unit
+    onTapSelected: () -> Unit,
+    itemHeight: Dp = 44.dp
 ) {
     val view = LocalView.current
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
-    val itemHeight = 44.dp
     val itemHeightPx = with(density) { itemHeight.toPx() }
 
     val initialIdx = items.indexOf(selectedValue).coerceAtLeast(0)

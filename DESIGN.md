@@ -1,0 +1,128 @@
+# Burst Alarm — "Horological Expressive" Design System
+
+This document is the single source of truth for visual design, interaction patterns, adaptive layouts, and UX conventions in **Burst Alarm** (`native-clock`). All new screens, bottom sheets, dialogs, and components must adhere to this system so the entire app feels like one cohesive instrument.
+
+---
+
+## 1. Aesthetic & Design Philosophy
+
+- **Tactile Horological Instrument:** Clean, calm, high-contrast surfaces inspired by modern watchmaking and Braun/Pixel Expressive ergonomics. Warm stone neutrals anchor the UI; saturated ember terracotta is reserved for primary actions and active states.
+- **Tonal Layering Over Heavy Shadows:** Establish hierarchy with stepped warm surface tones (`Surface` → `SurfaceLowest` / `SurfaceLow` → `SurfaceHigh`) and crisp `1.dp` `SubtleHairline` borders. Reserve elevation shadows (`16.dp`) strictly for floating modal overlays (`AdaptiveWideModalDialog`, `AdaptiveEndSideSheet`).
+- **Occlusion-Free, Deliberate Controls:** Keep critical readouts above or beside interactive controls so fingers never hide what is being edited. High-stakes actions use deliberate gestures (outward pull-to-burst with dwell guard, horizontal Slide-to-Dismiss) or explicit confirmation dialogs.
+- **Calm, Plain-Language Copy:** Short, direct labels with zero technical jargon. Keep secondary descriptions to 1–2 lines (`TextOverflow.Ellipsis` in compact modes).
+
+---
+
+## 2. Color System (`BurstColors` in `ui/theme/Theme.kt`)
+
+Never hardcode hex colors in screens or components. Always consume `BurstColors.*` so **System / Light / Dark** parity works automatically everywhere.
+
+### Neutral Surfaces & Ink
+| Token | Light | Dark | Usage |
+| :--- | :--- | :--- | :--- |
+| `Surface` | `#FAF9F7` | `#141312` | App canvas, modal sheet & dialog background |
+| `SurfaceLowest` | `#FFFFFF` | `#1E1C1A` | Primary grouped cards (`BurstSectionCard`), elevated tiles |
+| `SurfaceLow` | `#F4F3F1` | `#252220` | Segmented control track, circular icon badges, subtle wells |
+| `SurfaceContainer` | `#EFEEEC` | `#2B2826` | Secondary pill buttons (`Keep both`, tonal buttons) |
+| `SurfaceHigh` | `#E9E8E6` | `#332F2C` | `Done` pill buttons, active tonal chips |
+| `SurfaceHighest` | `#E3E2E0` | `#3D3835` | Unchecked switch track, inactive controls |
+| `OnSurface` | `#1A1C1B` | `#F3EFEA` | Primary text, headings, clock numerals |
+| `OnSurfaceVariant` | `#5B4139` | `#CBBDB6` | Secondary copy, subtitles, inactive segment labels |
+| `Outline` | `#8F7068` | `#9E8D85` | Section labels (`ALARMS`, `DISPLAY`), chevrons, muted captions |
+| `SubtleHairline` | `#ECE9E2` | `#2F2B28` | `1.dp` card borders, `0.75.dp` inset & header dividers |
+
+### Semantic Accents
+| Role | Tokens | Light / Dark Primary | Usage |
+| :--- | :--- | :--- | :--- |
+| **Primary (Ember)** | `Primary`, `PrimaryContainer`, `PrimaryFixed`, `OnPrimaryFixed` | `#AC2D00` / `#E04819` | Primary CTAs, active segmented pills, checked switches, active dial arc, warning highlights |
+| **Secondary (Amber)** | `Secondary`, `SecondaryContainer`, `SecondaryFixed`, `DialDayTrack` | `#805600` / `#FFB948` | Daytime track, burst accents, secondary highlights |
+| **Tertiary (Slate)** | `Tertiary`, `TertiaryContainer`, `TertiaryFixed` | `#336273` / `#6BC2DF` | Cool accents, informational highlights |
+| **Emerald (Ready)** | `EmeraldTint`, `EmeraldBorder`, `EmeraldInk`, `EmeraldIcon` | `#059669` / `#34D399` | Positive status ("All set", armed confirmation) |
+
+---
+
+## 3. Typography (`Theme.kt` & `ui/designsystem/BurstTokens.kt`)
+
+- **Expressive Clock Font (`BurstFonts.ExpressiveClock`):** `R.font.fredoka_bold` (variable weight `640–680`, width `106–110`). Used **exclusively** for hero time readouts (dial hero clock, ringing screen clock, future timer/stopwatch hero readouts).
+- **UI Sans-Serif (`FontFamily.SansSerif`):** Used for all navigation, titles, body copy, labels, and controls.
+- **Tabular Numerals (`fontFeatureSettings = "tnum"`):** Required on all numeric readouts, timestamps, countdowns, and counters so digits never jitter while updating.
+- **Type Hierarchy:**
+  - **Hero Time:** `40.sp–64.sp`, `Fredoka`, `includeFontPadding = false`
+  - **Sheet / Screen Title:** `21.sp` portrait / `18.5.sp` compact landscape, `SemiBold`, `BurstColors.OnSurface`
+  - **Row / Card Title:** `15.sp` portrait / `13.5.sp` compact, `SemiBold`, `BurstColors.OnSurface`
+  - **Body / Subtitle:** `12.5.sp` portrait / `11.sp–12.sp` compact, `Normal`, `BurstColors.OnSurfaceVariant`
+  - **Section Eyebrow:** `11.sp` portrait / `10.sp` compact, `SemiBold`, `UPPERCASE`, `letterSpacing = 1.sp`, `BurstColors.Outline`
+
+---
+
+## 4. Shape, Spacing & Stroke Tokens (`BurstTokens`)
+
+- **Corner Radii:**
+  - Portrait `ModalBottomSheet` top corners: `32.dp` (`BurstTokens.SheetTopCorner`)
+  - Landscape `AdaptiveEndSideSheet` start corners: `28.dp`
+  - Landscape `AdaptiveWideModalDialog`: `26.dp`
+  - Grouped Section Cards (`BurstSectionCard`): `24.dp` regular / `20.dp` compact
+  - Inner / Conflict / Info Cards: `22.dp` regular / `18.dp` compact
+  - Buttons, Pills, Badges, Segmented Controls: `CircleShape` (`100%` pill)
+- **Spacing & Padding:**
+  - Portrait screen horizontal margin: `20.dp` (`24.dp` on `MEDIUM_CENTERED` / tablets)
+  - Landscape compact horizontal margin: `12.dp–18.dp`
+  - Section vertical spacing: `20.dp` portrait / `10.dp` landscape compact
+  - Card row padding: `16.dp` horizontal × `14.dp` vertical (`12.dp × 10.dp` compact)
+- **Strokes:**
+  - Card & dialog border: `1.dp`, `BurstColors.SubtleHairline`
+  - Inset & segmented-track divider/border: `0.75.dp`, `BurstColors.SubtleHairline`
+
+---
+
+## 5. Shared UI Primitives (`ui/designsystem/`)
+
+Always compose new screens and overlays from `com.roiguri.burstalarm.ui.designsystem.*` rather than duplicating styling:
+
+- **`BurstTokens` & `BurstFonts`:** Canonical radii, paddings, strokes, motion durations (`160ms`), and `ExpressiveClock` font helper.
+- **`BurstSheetHeader`:** Pinned header with title, optional subtitle, accessible `BurstDonePill` (`minimumInteractiveComponentSize()`), and `SubtleHairline` divider. Adapts automatically to `compact` landscape mode.
+- **`BurstSectionCard`:** Uppercase tracked eyebrow header + rounded `SurfaceLowest` card with `1.dp` `SubtleHairline` border.
+- **`BurstIconBadge`:** `36.dp` (`30.dp` compact) circular tonal badge (`SurfaceLow` fill, `OnSurfaceVariant` tint by default; semantic overrides for warnings/emerald).
+- **`BurstInsetDivider`:** `0.75.dp` `SubtleHairline` divider indented cleanly past the leading icon badge.
+- **`BurstSegmentedControl<T>`:** Pill-shaped segmented selector (`SurfaceLow` track, `Primary` animated selection pill, `Role.RadioButton`, `CLOCK_TICK` haptics).
+- **`BurstSwitch`:** Material 3 `Switch` pre-configured with `BurstColors` (`Primary` checked track, `SurfaceHighest` unchecked track, subtle outline).
+- **`rememberAntiBounceSheetNestedScroll()`:** **Mandatory** on scrollable portrait `ModalBottomSheet` content to prevent Material 3 upward fling/spring oscillation flicker.
+
+---
+
+## 6. Adaptive Layout Rules (`AdaptiveLayout.kt`)
+
+Every screen and overlay must support all 5 `BurstWindowLayout` classes derived from `BoxWithConstraints`:
+1. `PORTRAIT_COMPACT` — standard phone portrait (vertical scroll fallback when height < `520.dp`).
+2. `LANDSCAPE_COMPACT` — phone landscape / short split-screen (side-by-side 2-column split, compact paddings).
+3. `MEDIUM_SPLIT` — unfolded foldable / compact tablet landscape (spacious 2-column split).
+4. `MEDIUM_CENTERED` — tablet / foldable portrait (centered column capped at `560.dp`).
+5. `EXPANDED_TWO_PANE` — wide tablet landscape (`>= 1000.dp × 560.dp`, persistent companion pane).
+
+**Overlay rule:** Check `rememberUseLandscapeModalLayout()`:
+- Portrait / tall windows → `ModalBottomSheet(skipPartiallyExpanded = true)` with `BurstTokens.SheetTopCorner` and `rememberAntiBounceSheetNestedScroll()`.
+- Short landscape windows → `AdaptiveWideModalDialog` (for 2-column forms/settings/confirmations) or `AdaptiveEndSideSheet` (for lists/drawers that benefit from keeping the main screen peeking on the left).
+
+Always respect `WindowInsets.systemBars.union(WindowInsets.displayCutout)` and `navigationBarsPadding()` / `imePadding()`.
+
+---
+
+## 7. Interaction, Accessibility & Hard-Won UX Preferences
+
+- **Time Format Consistency:** Always read `LocalIs24Hour.current` and format via `PolarDialMath.formatTime(...)` (or shared time formatters). Never hardcode 12h or 24h.
+- **Haptics:** Use `HapticFeedbackConstants.CLOCK_TICK` for toggles, segmented controls, and dial detents; `HapticFeedbackType.LongPress` for long-press/pin interactions.
+- **Touch Targets & Semantics:** Minimum `48.dp` interactive targets (`minimumInteractiveComponentSize()`), explicit `Role` (`Role.Button`, `Role.Switch`, `Role.RadioButton`), and meaningful `contentDescription`s.
+- **Safe Destructive Actions:** Require explicit confirmation before deleting items or clearing/overwriting user-pinned data.
+- **No Demo Data on First Launch:** Empty states should be clean, calm, and actionable—never seed fake alarms/timers on fresh install.
+- **Consistent Multi-Screen Navigation (Upcoming Screens):**
+  - All top-level screens share the `BurstColors.Surface` canvas and consistent top bar spacing.
+  - Use a single adaptive navigation container (bottom pill bar on compact portrait, compact navigation rail on landscape/expanded) styled with `SurfaceLowest` / `SurfaceLow` + `Primary` active pill + `SubtleHairline` divider.
+  - Keep global actions (like Settings) accessible consistently across screens without duplicating per-screen chrome.
+
+---
+
+## 8. Stitch Integration (Visual Mockups)
+
+- **Stitch Project:** `Burst Alarm — Native Pixel Clock` (`projectId`: `18301551107469799277`)
+- **Stitch Design System:** `Horological Expressive` (`assets/5833db4f7c1740a4974f8bd7d4dcc3f7`)
+- When mocking up new screens in Stitch before writing Compose code, generate screens inside project `18301551107469799277` and apply `assets/5833db4f7c1740a4974f8bd7d4dcc3f7` so mockups stay aligned with `BurstColors` and this spec.

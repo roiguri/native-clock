@@ -21,17 +21,24 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Alarm
@@ -69,11 +76,19 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.roiguri.burstalarm.R
 import com.roiguri.burstalarm.model.AlarmCluster
+import com.roiguri.burstalarm.model.AlarmInstance
+import com.roiguri.burstalarm.ui.AdaptiveLayoutMath
+import com.roiguri.burstalarm.ui.BurstWindowLayout
+import com.roiguri.burstalarm.ui.designsystem.BurstFonts
+import com.roiguri.burstalarm.ui.theme.BurstAlarmTheme
 import com.roiguri.burstalarm.ui.theme.BurstColors
 import com.roiguri.burstalarm.ui.theme.LocalIs24Hour
 import kotlinx.coroutines.delay
@@ -89,6 +104,7 @@ import kotlin.math.roundToInt
  * Live wall-clock Fredoka display, horizontal segmented burst timeline,
  * contextual Snooze +5m (only on final/single alarm) stacked above a deliberate
  * horizontal Slide-to-Dismiss bar, plus unmistakable Final Alarm warning state.
+ * Adapts to a nightstand 2-column split in landscape with a width-capped slide track.
  */
 @OptIn(ExperimentalTextApi::class)
 @Composable
@@ -105,7 +121,9 @@ fun RingingScreen(
     val total = cluster.instances.size
     val safeIndex = currentInstanceIndex.coerceIn(0, (total - 1).coerceAtLeast(0))
     val currentInst = cluster.instances[safeIndex]
-    val remaining = cluster.instances.drop(safeIndex + 1).count { it.isEnabled }
+    val upcomingEnabled = cluster.instances.drop(safeIndex + 1).filter { it.isEnabled }
+    val remaining = upcomingEnabled.size
+    val nextEnabledInst = upcomingEnabled.firstOrNull()
     val isFinalAlarm = remaining == 0
     val isLastOfBurst = cluster.isBurst && isFinalAlarm
 
@@ -131,6 +149,7 @@ fun RingingScreen(
 
     val period = PolarDialMath.periodLabel(nowMinuteOfDay)
     val isDaytime = (PolarDialMath.mod1440(nowMinuteOfDay) / 60) in 6..18
+    val isPmNow = PolarDialMath.mod1440(nowMinuteOfDay) >= 720
     val is24Hour = LocalIs24Hour.current
     val scheduledTimeStr = PolarDialMath.formatTime(currentInst.minuteOfDay, is24Hour)
     val customLabel = cluster.label.trim()
@@ -146,18 +165,7 @@ fun RingingScreen(
         "$period Alarm"
     }
     val noFontPad = remember { PlatformTextStyle(includeFontPadding = false) }
-    val bubblyClockFont = remember {
-        FontFamily(
-            Font(
-                resId = R.font.fredoka_bold,
-                weight = FontWeight.Bold,
-                variationSettings = FontVariation.Settings(
-                    FontVariation.weight(680),
-                    FontVariation.width(110f)
-                )
-            )
-        )
-    }
+    val bubblyClockFont = BurstFonts.rememberExpressiveClockFont(weight = 680, width = 110f)
 
     val pulseTransition = rememberInfiniteTransition(label = "dotPulse")
     val dotAlpha by pulseTransition.animateFloat(
@@ -170,312 +178,708 @@ fun RingingScreen(
         label = "dotAlpha"
     )
 
-    Column(
+    val safeInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(BurstColors.Surface)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(horizontal = 20.dp, vertical = 18.dp),
-        verticalArrangement = Arrangement.SpaceBetween,
-        horizontalAlignment = Alignment.CenterHorizontally
+            .windowInsetsPadding(safeInsets)
     ) {
-        // 1. Top Header (escalates to unmistakable Final Alarm banner on last burst step)
-        if (isLastOfBurst) {
+        val windowLayout = AdaptiveLayoutMath.resolveWindowLayout(maxWidth.value, maxHeight.value)
+
+        if (windowLayout.isWideHorizontal) {
+            val isTight = AdaptiveLayoutMath.isTightLandscape(maxWidth.value)
+            val isLarge = windowLayout == BurstWindowLayout.EXPANDED_TWO_PANE
+            val actionW = AdaptiveLayoutMath.computeRingingActionWidthDp(maxWidth.value).dp
+            val clockSize = when {
+                isLarge -> 132.sp
+                isTight -> 80.sp
+                else -> 102.sp
+            }
+            val splitGap = when {
+                isLarge -> 48.dp
+                isTight -> 16.dp
+                else -> 30.dp
+            }
+            val nextGapMin = nextEnabledInst?.let { next ->
+                val raw = PolarDialMath.mod1440(next.minuteOfDay - currentInst.minuteOfDay)
+                if (raw in 1..180) raw else cluster.intervalMinutes
+            } ?: cluster.intervalMinutes
+
+            // Bedside / Nightstand 2-Column Split
             Row(
                 modifier = Modifier
-                    .clip(CircleShape)
-                    .background(BurstColors.PrimaryFixed)
-                    .border(1.dp, BurstColors.Primary.copy(alpha = 0.4f), CircleShape)
-                    .padding(horizontal = 14.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.Center,
+                    .fillMaxSize()
+                    .padding(
+                        horizontal = if (isTight) 16.dp else 28.dp,
+                        vertical = if (isTight) 10.dp else 14.dp
+                    ),
+                horizontalArrangement = Arrangement.spacedBy(splitGap, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.WarningAmber,
-                    contentDescription = null,
-                    tint = BurstColors.Primary,
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = "FINAL ALARM · LAST IN BURST",
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.1.sp,
-                    color = BurstColors.Primary
-                )
-            }
-        } else {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 4.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(8.dp)
-                        .alpha(dotAlpha)
-                        .clip(CircleShape)
-                        .background(BurstColors.Primary)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Icon(
-                    imageVector = Icons.Rounded.Alarm,
-                    contentDescription = null,
-                    tint = BurstColors.OnSurfaceVariant.copy(alpha = 0.72f),
-                    modifier = Modifier.size(15.dp)
-                )
-                Spacer(modifier = Modifier.width(5.dp))
-                Text(
-                    text = if (cluster.isBurst) "${period.uppercase()} BURST" else "${period.uppercase()} ALARM",
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 1.4.sp,
-                    color = BurstColors.OnSurfaceVariant.copy(alpha = 0.78f)
-                )
-            }
-        }
-
-        // 2. Center Bubbly Expressive Clock Display
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(
-                text = PolarDialMath.formatTimeShort(nowMinuteOfDay, is24Hour),
-                style = TextStyle(
-                    fontFamily = bubblyClockFont,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 108.sp,
-                    lineHeight = 110.sp,
-                    letterSpacing = (-2).sp,
-                    fontFeatureSettings = "tnum",
-                    platformStyle = noFontPad
-                ),
-                maxLines = 1,
-                softWrap = false,
-                color = BurstColors.OnSurface
-            )
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(7.dp)
-            ) {
-                Icon(
-                    imageVector = if (isDaytime) Icons.Rounded.LightMode else Icons.Rounded.NightsStay,
-                    contentDescription = null,
-                    tint = BurstColors.Primary,
-                    modifier = Modifier.size(17.dp)
-                )
-                Text(
-                    text = alarmSubtitle,
-                    fontSize = 14.5.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = BurstColors.OnSurfaceVariant
-                )
-                Text(
-                    text = "•",
-                    fontSize = 14.sp,
-                    color = BurstColors.OutlineVariant
-                )
-                Text(
-                    text = dateLabel,
-                    fontSize = 13.5.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = BurstColors.OnSurface.copy(alpha = 0.62f)
-                )
-            }
-
-            if (cluster.isBurst) {
-                Spacer(modifier = Modifier.height(40.dp))
-
-                // Sleek Segmented Horizontal Burst Timeline Bar
+                // Left Hero Live Wall Clock Pane
                 Column(
-                    modifier = Modifier.fillMaxWidth(0.88f),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    modifier = Modifier.weight(1f),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(if (isLarge) 16.dp else 10.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "BURST SEQUENCE",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            letterSpacing = 1.2.sp,
-                            color = BurstColors.OnSurfaceVariant.copy(alpha = 0.72f)
-                        )
-                        Text(
-                            text = if (isLastOfBurst) "Final ($total of $total)" else "Step ${safeIndex + 1} of $total",
-                            style = TextStyle(
-                                fontFamily = FontFamily.SansSerif,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 11.sp,
-                                fontFeatureSettings = "tnum"
-                            ),
-                            color = BurstColors.Primary
-                        )
-                    }
+                    RingingStatusHeader(
+                        isLastOfBurst = isLastOfBurst,
+                        isBurst = cluster.isBurst,
+                        period = period,
+                        dotAlpha = dotAlpha,
+                        pillContainer = true
+                    )
 
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.Bottom,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        cluster.instances.indices.forEach { idx ->
-                            val isCurrent = idx == safeIndex
-                            Box(
-                                modifier = Modifier
-                                    .weight(if (isCurrent) 1.6f else 1f)
-                                    .height(8.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        when {
-                                            isCurrent -> BurstColors.Primary
-                                            idx < safeIndex -> BurstColors.OnSurface.copy(alpha = 0.22f)
-                                            else -> BurstColors.SurfaceHighest
-                                        }
-                                    )
+                        Text(
+                            text = PolarDialMath.formatTimeShort(nowMinuteOfDay, is24Hour),
+                            style = TextStyle(
+                                fontFamily = bubblyClockFont,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = clockSize,
+                                lineHeight = clockSize * 0.98f,
+                                letterSpacing = (-2).sp,
+                                fontFeatureSettings = "tnum",
+                                platformStyle = noFontPad
+                            ),
+                            maxLines = 1,
+                            softWrap = false,
+                            color = BurstColors.OnSurface
+                        )
+                        if (!is24Hour) {
+                            Text(
+                                text = if (isPmNow) "PM" else "AM",
+                                style = TextStyle(
+                                    fontFamily = bubblyClockFont,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = (clockSize.value * 0.24f).sp,
+                                    platformStyle = noFontPad
+                                ),
+                                color = BurstColors.OnSurfaceVariant,
+                                modifier = Modifier.padding(bottom = (clockSize.value * 0.14f).dp)
                             )
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(4.dp))
-
-                    // Next-in pill or prominent Final Alarm notice
-                    Box(
-                        modifier = Modifier.fillMaxWidth(),
-                        contentAlignment = Alignment.Center
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        if (isLastOfBurst) {
+                        Icon(
+                            imageVector = if (isDaytime) Icons.Rounded.LightMode else Icons.Rounded.NightsStay,
+                            contentDescription = null,
+                            tint = BurstColors.Primary,
+                            modifier = Modifier.size(if (isLarge) 18.dp else 16.dp)
+                        )
+                        Text(
+                            text = alarmSubtitle,
+                            fontSize = if (isLarge) 15.5.sp else 13.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = BurstColors.OnSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "•",
+                            fontSize = 13.sp,
+                            color = BurstColors.OutlineVariant
+                        )
+                        Text(
+                            text = dateLabel,
+                            fontSize = if (isLarge) 14.5.sp else 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = BurstColors.OnSurface.copy(alpha = 0.62f),
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+
+                // Subtle Vertical Hairline Divider
+                Box(
+                    modifier = Modifier
+                        .width(1.dp)
+                        .fillMaxHeight(if (isLarge) 0.48f else 0.62f)
+                        .background(BurstColors.SubtleHairline)
+                )
+
+                // Right Constrained Action Pane (keeps slide distance ergonomic)
+                Column(
+                    modifier = Modifier
+                        .width(actionW)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(if (isTight) 10.dp else 12.dp, Alignment.CenterVertically),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    if (cluster.isBurst) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(22.dp))
+                                .background(BurstColors.SurfaceLow)
+                                .border(
+                                    width = 1.dp,
+                                    color = if (isLastOfBurst) {
+                                        BurstColors.Primary.copy(alpha = 0.34f)
+                                    } else {
+                                        BurstColors.SubtleHairline
+                                    },
+                                    shape = RoundedCornerShape(22.dp)
+                                )
+                                .padding(horizontal = 15.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(9.dp)
+                        ) {
                             Row(
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(BurstColors.PrimaryFixed.copy(alpha = 0.65f))
-                                    .border(1.dp, BurstColors.Primary.copy(alpha = 0.35f), CircleShape)
-                                    .padding(horizontal = 14.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.WarningAmber,
-                                    contentDescription = null,
-                                    tint = BurstColors.Primary,
-                                    modifier = Modifier.size(14.dp)
-                                )
                                 Text(
-                                    text = "Last alarm — no more follow-ups",
-                                    fontSize = 12.sp,
+                                    text = "BURST SEQUENCE",
+                                    fontSize = 10.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = BurstColors.OnPrimaryFixed
+                                    letterSpacing = 1.1.sp,
+                                    color = BurstColors.OnSurfaceVariant.copy(alpha = 0.78f)
                                 )
-                            }
-                        } else {
-                            Box(
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(BurstColors.SurfaceLow)
-                                    .border(1.dp, BurstColors.OutlineVariant.copy(alpha = 0.25f), CircleShape)
-                                    .padding(horizontal = 12.dp, vertical = 4.dp)
-                            ) {
                                 Text(
-                                    text = "Next in ${cluster.intervalMinutes}m ($remaining left)",
+                                    text = if (isLastOfBurst) "Final ($total of $total)" else "Step ${safeIndex + 1} of $total",
                                     style = TextStyle(
                                         fontFamily = FontFamily.SansSerif,
-                                        fontWeight = FontWeight.Medium,
-                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 11.sp,
                                         fontFeatureSettings = "tnum"
                                     ),
-                                    color = BurstColors.OnSurfaceVariant
+                                    color = BurstColors.Primary
                                 )
+                            }
+
+                            BurstProgressBar(
+                                count = total,
+                                activeIndex = safeIndex,
+                                barHeight = 9.dp
+                            )
+
+                            if (isLastOfBurst) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.WarningAmber,
+                                        contentDescription = null,
+                                        tint = BurstColors.Primary,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = "Last alarm — no more follow-ups",
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = BurstColors.Primary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            } else {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    val nextLabel = if (nextEnabledInst != null) {
+                                        "Next at ${PolarDialMath.formatTime(nextEnabledInst.minuteOfDay, is24Hour)} · in ${nextGapMin}m"
+                                    } else {
+                                        "Next in ${cluster.intervalMinutes}m"
+                                    }
+                                    Text(
+                                        text = nextLabel,
+                                        style = TextStyle(
+                                            fontFamily = FontFamily.SansSerif,
+                                            fontWeight = FontWeight.Medium,
+                                            fontSize = 11.5.sp,
+                                            fontFeatureSettings = "tnum"
+                                        ),
+                                        color = BurstColors.OnSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .padding(start = 6.dp)
+                                            .clip(CircleShape)
+                                            .background(BurstColors.SurfaceHigh)
+                                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                                    ) {
+                                        Text(
+                                            text = "$remaining left",
+                                            style = TextStyle(
+                                                fontFamily = FontFamily.SansSerif,
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontSize = 10.5.sp,
+                                                fontFeatureSettings = "tnum"
+                                            ),
+                                            color = BurstColors.OnSurface
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(BurstColors.SurfaceLow)
+                                .border(1.dp, BurstColors.SubtleHairline, RoundedCornerShape(20.dp))
+                                .padding(horizontal = 15.dp, vertical = 11.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = if (isSnooze) "Snoozed alarm" else "Single alarm",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = BurstColors.OnSurfaceVariant
+                            )
+                            Text(
+                                text = scheduledTimeStr,
+                                style = TextStyle(
+                                    fontFamily = FontFamily.SansSerif,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 12.5.sp,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = BurstColors.OnSurface
+                            )
+                        }
+                    }
+
+                    if (showImUpButton && remaining > 0) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(44.dp)
+                                .shadow(1.5.dp, CircleShape, ambientColor = Color(0x0D1A1C1B))
+                                .clip(CircleShape)
+                                .background(BurstColors.SurfaceHigh)
+                                .border(1.dp, BurstColors.OutlineVariant.copy(alpha = 0.30f), CircleShape)
+                                .clickable(onClick = onImUpCancelRemaining)
+                                .padding(horizontal = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CheckCircle,
+                                contentDescription = null,
+                                tint = BurstColors.Secondary,
+                                modifier = Modifier.size(17.dp)
+                            )
+                            Text(
+                                text = "I'm Up · Cancel $remaining Remaining",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = BurstColors.OnSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    if (isFinalAlarm) {
+                        Button(
+                            onClick = onSnooze,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .border(1.dp, BurstColors.OutlineVariant.copy(alpha = 0.25f), CircleShape),
+                            shape = CircleShape,
+                            elevation = ButtonDefaults.buttonElevation(defaultElevation = 1.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = BurstColors.SurfaceHigh,
+                                contentColor = BurstColors.OnSurface
+                            )
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Snooze,
+                                contentDescription = null,
+                                tint = BurstColors.OnSurfaceVariant,
+                                modifier = Modifier.size(19.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Snooze +5m",
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 14.5.sp,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+
+                    SlideToDismissBar(
+                        label = if (isLastOfBurst) "Slide to dismiss final" else "Slide to dismiss",
+                        onDismissed = onDismissCurrent,
+                        trackHeight = 62.dp
+                    )
+                }
+            }
+        } else {
+            val isTinySplitScreen = maxHeight < AdaptiveLayoutMath.COMPACT_HEIGHT_MAX_DP.dp
+            val isMediumPortrait = windowLayout == BurstWindowLayout.MEDIUM_CENTERED
+            val portraitModifier = Modifier
+                .fillMaxSize()
+                .then(if (isTinySplitScreen) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+                .padding(horizontal = 20.dp, vertical = if (isTinySplitScreen) 10.dp else 18.dp)
+
+            Column(
+                modifier = portraitModifier,
+                verticalArrangement = if (isTinySplitScreen) Arrangement.spacedBy(16.dp) else Arrangement.SpaceBetween,
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                // 1. Top Header
+                RingingStatusHeader(
+                    isLastOfBurst = isLastOfBurst,
+                    isBurst = cluster.isBurst,
+                    period = period,
+                    dotAlpha = dotAlpha,
+                    pillContainer = false
+                )
+
+                // 2. Center Bubbly Expressive Clock Display
+                Column(
+                    modifier = Modifier
+                        .widthIn(max = 460.dp)
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    val clockSp = if (isTinySplitScreen) 76.sp else 108.sp
+                    Text(
+                        text = PolarDialMath.formatTimeShort(nowMinuteOfDay, is24Hour),
+                        style = TextStyle(
+                            fontFamily = bubblyClockFont,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = clockSp,
+                            lineHeight = clockSp * 1.02f,
+                            letterSpacing = (-2).sp,
+                            fontFeatureSettings = "tnum",
+                            platformStyle = noFontPad
+                        ),
+                        maxLines = 1,
+                        softWrap = false,
+                        color = BurstColors.OnSurface
+                    )
+
+                    Spacer(modifier = Modifier.height(if (isTinySplitScreen) 6.dp else 10.dp))
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (isDaytime) Icons.Rounded.LightMode else Icons.Rounded.NightsStay,
+                            contentDescription = null,
+                            tint = BurstColors.Primary,
+                            modifier = Modifier.size(17.dp)
+                        )
+                        Text(
+                            text = alarmSubtitle,
+                            fontSize = 14.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = BurstColors.OnSurfaceVariant
+                        )
+                        Text(
+                            text = "•",
+                            fontSize = 14.sp,
+                            color = BurstColors.OutlineVariant
+                        )
+                        Text(
+                            text = dateLabel,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = BurstColors.OnSurface.copy(alpha = 0.62f)
+                        )
+                    }
+
+                    if (cluster.isBurst) {
+                        Spacer(modifier = Modifier.height(if (isTinySplitScreen) 18.dp else 40.dp))
+
+                        Column(
+                            modifier = Modifier.fillMaxWidth(0.88f),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "BURST SEQUENCE",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    letterSpacing = 1.2.sp,
+                                    color = BurstColors.OnSurfaceVariant.copy(alpha = 0.72f)
+                                )
+                                Text(
+                                    text = if (isLastOfBurst) "Final ($total of $total)" else "Step ${safeIndex + 1} of $total",
+                                    style = TextStyle(
+                                        fontFamily = FontFamily.SansSerif,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 11.sp,
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    color = BurstColors.Primary
+                                )
+                            }
+
+                            BurstProgressBar(
+                                count = total,
+                                activeIndex = safeIndex,
+                                barHeight = 8.dp
+                            )
+
+                            Spacer(modifier = Modifier.height(4.dp))
+
+                            Box(
+                                modifier = Modifier.fillMaxWidth(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (isLastOfBurst) {
+                                    Row(
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(BurstColors.PrimaryFixed.copy(alpha = 0.65f))
+                                            .border(1.dp, BurstColors.Primary.copy(alpha = 0.35f), CircleShape)
+                                            .padding(horizontal = 14.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.WarningAmber,
+                                            contentDescription = null,
+                                            tint = BurstColors.Primary,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Text(
+                                            text = "Last alarm — no more follow-ups",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = BurstColors.OnPrimaryFixed
+                                        )
+                                    }
+                                } else {
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(BurstColors.SurfaceLow)
+                                            .border(1.dp, BurstColors.OutlineVariant.copy(alpha = 0.25f), CircleShape)
+                                            .padding(horizontal = 12.dp, vertical = 4.dp)
+                                    ) {
+                                        Text(
+                                            text = "Next in ${cluster.intervalMinutes}m ($remaining left)",
+                                            style = TextStyle(
+                                                fontFamily = FontFamily.SansSerif,
+                                                fontWeight = FontWeight.Medium,
+                                                fontSize = 11.5.sp,
+                                                fontFeatureSettings = "tnum"
+                                            ),
+                                            color = BurstColors.OnSurfaceVariant
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
                 }
+
+                // 3. Bottom Controls (capped width on medium/tablet portrait for ergonomic swipe)
+                Column(
+                    modifier = Modifier
+                        .then(if (isMediumPortrait) Modifier.widthIn(max = 400.dp) else Modifier)
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    if (showImUpButton && remaining > 0) {
+                        Row(
+                            modifier = Modifier
+                                .shadow(1.5.dp, CircleShape, ambientColor = Color(0x0D1A1C1B))
+                                .clip(CircleShape)
+                                .background(BurstColors.SurfaceHigh)
+                                .border(1.dp, BurstColors.OutlineVariant.copy(alpha = 0.30f), CircleShape)
+                                .clickable(onClick = onImUpCancelRemaining)
+                                .padding(horizontal = 20.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CheckCircle,
+                                contentDescription = null,
+                                tint = BurstColors.Secondary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "I'm Up · Cancel $remaining Remaining",
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = BurstColors.OnSurface
+                            )
+                        }
+                    }
+
+                    if (isFinalAlarm) {
+                        Button(
+                            onClick = onSnooze,
+                            modifier = Modifier
+                                .fillMaxWidth(0.76f)
+                                .height(54.dp)
+                                .border(1.dp, BurstColors.OutlineVariant.copy(alpha = 0.25f), CircleShape),
+                            shape = CircleShape,
+                            elevation = ButtonDefaults.buttonElevation(defaultElevation = 1.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = BurstColors.SurfaceHigh,
+                                contentColor = BurstColors.OnSurface
+                            )
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Snooze,
+                                contentDescription = null,
+                                tint = BurstColors.OnSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Snooze +5m",
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 15.5.sp,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+
+                    SlideToDismissBar(
+                        label = if (isLastOfBurst) "Slide to dismiss final" else "Slide to dismiss",
+                        onDismissed = onDismissCurrent,
+                        modifier = Modifier.widthIn(max = 380.dp)
+                    )
+                }
             }
         }
+    }
+}
 
-        // 3. Bottom Controls: Optional I'm Up chip / Contextual Snooze +5m stacked above Slide-to-Dismiss
-        Column(
+@Composable
+private fun RingingStatusHeader(
+    isLastOfBurst: Boolean,
+    isBurst: Boolean,
+    period: String,
+    dotAlpha: Float,
+    pillContainer: Boolean
+) {
+    if (isLastOfBurst) {
+        Row(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .clip(CircleShape)
+                .background(BurstColors.PrimaryFixed)
+                .border(1.dp, BurstColors.Primary.copy(alpha = 0.4f), CircleShape)
+                .padding(horizontal = 14.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            if (showImUpButton && remaining > 0) {
-                Row(
-                    modifier = Modifier
-                        .shadow(1.5.dp, CircleShape, ambientColor = Color(0x0D1A1C1B))
-                        .clip(CircleShape)
-                        .background(BurstColors.SurfaceHigh)
-                        .border(1.dp, BurstColors.OutlineVariant.copy(alpha = 0.30f), CircleShape)
-                        .clickable(onClick = onImUpCancelRemaining)
-                        .padding(horizontal = 20.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.CheckCircle,
-                        contentDescription = null,
-                        tint = BurstColors.Secondary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Text(
-                        text = "I'm Up · Cancel $remaining Remaining",
-                        fontSize = 13.5.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = BurstColors.OnSurface
-                    )
-                }
-            }
+            Icon(
+                imageVector = Icons.Rounded.WarningAmber,
+                contentDescription = null,
+                tint = BurstColors.Primary,
+                modifier = Modifier.size(16.dp)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = "FINAL ALARM · LAST IN BURST",
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.1.sp,
+                color = BurstColors.Primary,
+                maxLines = 1
+            )
+        }
+    } else {
+        val baseMod = if (pillContainer) {
+            Modifier
+                .clip(CircleShape)
+                .background(BurstColors.SurfaceLow)
+                .border(1.dp, BurstColors.SubtleHairline, CircleShape)
+                .padding(horizontal = 12.dp, vertical = 5.dp)
+        } else {
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp, vertical = 4.dp)
+        }
+        Row(
+            modifier = baseMod,
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .alpha(dotAlpha)
+                    .clip(CircleShape)
+                    .background(BurstColors.Primary)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Icon(
+                imageVector = Icons.Rounded.Alarm,
+                contentDescription = null,
+                tint = BurstColors.OnSurfaceVariant.copy(alpha = 0.72f),
+                modifier = Modifier.size(15.dp)
+            )
+            Spacer(modifier = Modifier.width(5.dp))
+            Text(
+                text = if (isBurst) "${period.uppercase()} BURST" else "${period.uppercase()} ALARM",
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 1.4.sp,
+                color = BurstColors.OnSurfaceVariant.copy(alpha = 0.78f),
+                maxLines = 1
+            )
+        }
+    }
+}
 
-            // Contextual Snooze +5m: only shown on the final alarm of a burst (or single alarms)
-            if (isFinalAlarm) {
-                Button(
-                    onClick = onSnooze,
-                    modifier = Modifier
-                        .fillMaxWidth(0.76f)
-                        .height(54.dp)
-                        .border(1.dp, BurstColors.OutlineVariant.copy(alpha = 0.25f), CircleShape),
-                    shape = CircleShape,
-                    elevation = ButtonDefaults.buttonElevation(defaultElevation = 1.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = BurstColors.SurfaceHigh,
-                        contentColor = BurstColors.OnSurface
+@Composable
+private fun BurstProgressBar(
+    count: Int,
+    activeIndex: Int,
+    barHeight: Dp
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(barHeight),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        for (idx in 0 until count) {
+            val isCurrent = idx == activeIndex
+            Box(
+                modifier = Modifier
+                    .weight(if (isCurrent) 1.6f else 1f)
+                    .height(barHeight)
+                    .clip(CircleShape)
+                    .background(
+                        when {
+                            isCurrent -> BurstColors.Primary
+                            idx < activeIndex -> BurstColors.OnSurface.copy(alpha = 0.22f)
+                            else -> BurstColors.SurfaceHighest
+                        }
                     )
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Snooze,
-                        contentDescription = null,
-                        tint = BurstColors.OnSurfaceVariant,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Snooze +5m",
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 15.5.sp,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
-            }
-
-            // Deliberate Horizontal Slide-to-Dismiss Pill Bar
-            SlideToDismissBar(
-                label = if (isLastOfBurst) "Slide to dismiss final" else "Slide to dismiss",
-                onDismissed = onDismissCurrent
             )
         }
     }
@@ -485,15 +889,15 @@ fun RingingScreen(
 private fun SlideToDismissBar(
     label: String,
     onDismissed: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    trackHeight: Dp = 68.dp
 ) {
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
 
-    val trackHeight = 68.dp
-    val thumbSize = 56.dp
     val horizontalPad = 6.dp
+    val thumbSize = trackHeight - horizontalPad * 2
 
     val dragOffsetPx = remember { Animatable(0f) }
     var triggered by remember { mutableStateOf(false) }
@@ -531,9 +935,11 @@ private fun SlideToDismissBar(
             Spacer(modifier = Modifier.width(24.dp))
             Text(
                 text = label,
-                fontSize = 15.5.sp,
+                fontSize = if (trackHeight < 66.dp) 14.5.sp else 15.5.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = BurstColors.OnSurface
+                color = BurstColors.OnSurface,
+                maxLines = 1,
+                softWrap = false
             )
             Icon(
                 imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
@@ -587,8 +993,51 @@ private fun SlideToDismissBar(
                 imageVector = Icons.Rounded.AlarmOff,
                 contentDescription = label,
                 tint = Color.White,
-                modifier = Modifier.size(24.dp)
+                modifier = Modifier.size(if (trackHeight < 66.dp) 22.dp else 24.dp)
             )
         }
+    }
+}
+
+@Preview(showBackground = true, widthDp = 844, heightDp = 390, name = "Ringing Landscape Mid-Burst")
+@Composable
+private fun RingingScreenLandscapePreview() {
+    val sample = AlarmCluster(
+        id = 1L,
+        startTimeMinutes = 420,
+        intervalMinutes = 5,
+        label = "Morning",
+        instances = (0..4).map { i -> AlarmInstance(id = i.toLong(), minuteOfDay = 420 + i * 5) }
+    )
+    BurstAlarmTheme(darkTheme = true, is24Hour = true) {
+        RingingScreen(
+            cluster = sample,
+            currentInstanceIndex = 1,
+            showImUpButton = true,
+            onImUpCancelRemaining = {},
+            onSnooze = {},
+            onDismissCurrent = {}
+        )
+    }
+}
+
+@Preview(showBackground = true, widthDp = 844, heightDp = 390, name = "Ringing Landscape Final")
+@Composable
+private fun RingingScreenLandscapeFinalPreview() {
+    val sample = AlarmCluster(
+        id = 1L,
+        startTimeMinutes = 420,
+        intervalMinutes = 5,
+        instances = (0..4).map { i -> AlarmInstance(id = i.toLong(), minuteOfDay = 420 + i * 5) }
+    )
+    BurstAlarmTheme(darkTheme = false, is24Hour = false) {
+        RingingScreen(
+            cluster = sample,
+            currentInstanceIndex = 4,
+            showImUpButton = false,
+            onImUpCancelRemaining = {},
+            onSnooze = {},
+            onDismissCurrent = {}
+        )
     }
 }

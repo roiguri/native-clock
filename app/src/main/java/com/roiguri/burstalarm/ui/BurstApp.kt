@@ -23,15 +23,20 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -55,13 +60,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
@@ -79,11 +88,14 @@ import com.roiguri.burstalarm.model.AlarmCluster
 import com.roiguri.burstalarm.model.DialGestureMode
 import com.roiguri.burstalarm.model.DialState
 import com.roiguri.burstalarm.model.TimeFormatMode
+import com.roiguri.burstalarm.ui.alarms.ActiveBurstsCompanionPane
 import com.roiguri.burstalarm.ui.alarms.AlarmsScreen
 import com.roiguri.burstalarm.ui.alarms.BurstsSheet
 import com.roiguri.burstalarm.ui.alarms.PolarDialMath
 import com.roiguri.burstalarm.ui.alarms.PresetsSheet
 import com.roiguri.burstalarm.ui.alarms.SettingsSheet
+import com.roiguri.burstalarm.ui.designsystem.BurstTokens
+import com.roiguri.burstalarm.ui.designsystem.rememberAntiBounceSheetNestedScroll
 import com.roiguri.burstalarm.ui.theme.AppThemeMode
 import com.roiguri.burstalarm.ui.theme.BurstAlarmTheme
 import com.roiguri.burstalarm.ui.theme.BurstColors
@@ -92,6 +104,19 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Calendar
 import kotlin.math.roundToInt
+
+private val DialStateSaver = listSaver<DialState, Any>(
+    save = { state -> listOf(state.startMin, state.durationMin, state.intervalMin, state.label) },
+    restore = { raw ->
+        DialState(
+            startMin = raw[0] as Int,
+            durationMin = raw[1] as Int,
+            intervalMin = raw[2] as Int,
+            label = raw[3] as String,
+            gesture = DialGestureMode.IDLE
+        )
+    }
+)
 
 private data class PendingOverlapConflict(
     val incomingMinutes: List<Int>,
@@ -113,8 +138,10 @@ fun BurstApp(
     val maxBurstAlarms = prefs.maxBurstAlarms
     val presetSlots = prefs.presetSlots
 
-    var dialState by remember { mutableStateOf(prefs.toDialState()) }
-    var hasHydratedDial by remember { mutableStateOf(false) }
+    var dialState by rememberSaveable(stateSaver = DialStateSaver) {
+        mutableStateOf(prefs.toDialState())
+    }
+    var hasHydratedDial by rememberSaveable { mutableStateOf(false) }
 
     // Hydrate dial once persisted DataStore preferences load
     LaunchedEffect(prefs.lastDialStartMin, prefs.lastDialDurationMin, prefs.lastDialIntervalMin, prefs.hasSeededInitialData) {
@@ -142,12 +169,12 @@ fun BurstApp(
 
     var armConfirmationText by remember { mutableStateOf<String?>(null) }
     var armFeedbackIsWarning by remember { mutableStateOf(false) }
-    var showBurstsSheet by remember { mutableStateOf(false) }
-    var showPresetsSheet by remember { mutableStateOf(false) }
-    var presetsInitialSlot by remember { mutableStateOf(0) }
-    var showDialSettingsSheet by remember { mutableStateOf(false) }
+    var showBurstsSheet by rememberSaveable { mutableStateOf(false) }
+    var showPresetsSheet by rememberSaveable { mutableStateOf(false) }
+    var presetsInitialSlot by rememberSaveable { mutableIntStateOf(0) }
+    var showDialSettingsSheet by rememberSaveable { mutableStateOf(false) }
     var pendingOverlap by remember { mutableStateOf<PendingOverlapConflict?>(null) }
-    var editingClusterId by remember { mutableStateOf<Long?>(null) }
+    var editingClusterId by rememberSaveable { mutableStateOf<Long?>(null) }
 
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -156,8 +183,8 @@ fun BurstApp(
 
     var permissionStatus by remember { mutableStateOf(AlarmPermissionHelper.check(context)) }
     var alarmVolumeStatus by remember { mutableStateOf(AlarmVolumeHelper.check(context)) }
-    var showLowVolumeSheet by remember { mutableStateOf(false) }
-    var hasRequestedNotifRuntime by remember { mutableStateOf(false) }
+    var showLowVolumeSheet by rememberSaveable { mutableStateOf(false) }
+    var hasRequestedNotifRuntime by rememberSaveable { mutableStateOf(false) }
 
     fun checkLowAlarmVolumeAfterArm() {
         val latest = AlarmVolumeHelper.check(context)
@@ -293,13 +320,24 @@ fun BurstApp(
     }
 
     Scaffold(
-        containerColor = BurstColors.Surface
+        containerColor = BurstColors.Surface,
+        contentWindowInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
     ) { innerPadding ->
-        Box(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
+            val windowLayout = AdaptiveLayoutMath
+                .resolveWindowLayout(maxWidth.value, maxHeight.value)
+            val isWideHorizontal = windowLayout.isWideHorizontal
+            val isExpandedTwoPane = windowLayout == BurstWindowLayout.EXPANDED_TWO_PANE
+
+            LaunchedEffect(isExpandedTwoPane) {
+                if (isExpandedTwoPane && showBurstsSheet) {
+                    showBurstsSheet = false
+                }
+            }
             AlarmsScreen(
                         dialState = dialState,
                         maxBurstAlarms = maxBurstAlarms,
@@ -515,16 +553,63 @@ fun BurstApp(
                             presetsInitialSlot = slotIdx
                             showPresetsSheet = true
                         },
-                        onOpenBurstsSheet = { showBurstsSheet = true },
-                        onOpenDialSettings = { showDialSettingsSheet = true }
+                        onOpenBurstsSheet = {
+                            if (!isExpandedTwoPane) showBurstsSheet = true
+                        },
+                        onOpenDialSettings = { showDialSettingsSheet = true },
+                        companionPane = if (isExpandedTwoPane) {
+                            {
+                                ActiveBurstsCompanionPane(
+                                    activeClusters = activeClusters,
+                                    archivedClusters = archivedClusters,
+                                    nowMinuteOfDay = nowMinuteOfDay,
+                                    onToggleCluster = { id ->
+                                        clusters.find { it.id == id }?.let { viewModel.toggleCluster(it) }
+                                    },
+                                    onToggleInstance = { clusterId, instId ->
+                                        val inst = clusters.find { it.id == clusterId }?.instances?.find { it.id == instId }
+                                        if (inst != null) viewModel.toggleInstance(clusterId, inst.id, inst.isEnabled)
+                                    },
+                                    onToggleRepeatDay = { clusterId, calDay ->
+                                        clusters.find { it.id == clusterId }?.let { viewModel.toggleRepeatDay(it, calDay) }
+                                    },
+                                    onToggleCascade = { id ->
+                                        clusters.find { it.id == id }?.let { viewModel.toggleCascade(it) }
+                                    },
+                                    onUpdateClusterTime = { clusterId, newStartMin ->
+                                        clusters.find { it.id == clusterId }?.let { viewModel.updateClusterTime(it, newStartMin) }
+                                    },
+                                    onEditOnDial = { id ->
+                                        val target = clusters.find { it.id == id } ?: return@ActiveBurstsCompanionPane
+                                        val count = target.instances.size.coerceAtMost(maxBurstAlarms)
+                                        val newDur = (count - 1).coerceAtLeast(0) * target.intervalMinutes
+                                        editingClusterId = target.id
+                                        dialState = dialState.copy(
+                                            startMin = target.firstMinute,
+                                            intervalMin = target.intervalMinutes,
+                                            durationMin = newDur
+                                        )
+                                    },
+                                    onArchiveCluster = { id -> viewModel.archiveCluster(id) },
+                                    onDeleteCluster = { id -> viewModel.deleteCluster(id) },
+                                    onRearmCluster = { id -> viewModel.rearmArchivedCluster(id) }
+                                )
+                            }
+                        } else {
+                            null
+                        }
             )
 
-            // Top-floating Snackbar so notifications never conflict with the bottom Arm CTA
+            // Top-floating Snackbar positioned cleanly for portrait & compact landscape headers
             SnackbarHost(
                 hostState = snackbarHostState,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .padding(top = 62.dp, start = 16.dp, end = 16.dp)
+                    .padding(
+                        top = if (isWideHorizontal) 10.dp else 62.dp,
+                        start = 16.dp,
+                        end = 16.dp
+                    )
             )
         }
     }
@@ -750,8 +835,8 @@ private fun OverlapConflictSheet(
     onKeepBothSkipCollisions: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val is24Hour = LocalIs24Hour.current
+    val useLandscapeModal = rememberUseLandscapeModalLayout()
     val incomingRange = if (conflict.incomingMinutes.size > 1) {
         "${PolarDialMath.formatTime(conflict.incomingMinutes.first(), is24Hour)} → ${PolarDialMath.formatTime(conflict.incomingMinutes.last(), is24Hour)}"
     } else {
@@ -764,18 +849,143 @@ private fun OverlapConflictSheet(
             PolarDialMath.formatTime(c.firstMinute, is24Hour)
         }
     }
+    val keepLabel = if (conflict.collidingMinutes.isNotEmpty()) {
+        "Keep both · skip ${conflict.collidingMinutes.size} colliding"
+    } else {
+        "Keep both"
+    }
 
+    if (useLandscapeModal) {
+        AdaptiveWideModalDialog(
+            onDismissRequest = onDismiss,
+            maxDialogWidth = 620.dp
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 18.dp),
+                horizontalArrangement = Arrangement.spacedBy(18.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(
+                    modifier = Modifier.weight(1.15f),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "Overlapping Burst",
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = BurstColors.OnSurface
+                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(BurstColors.SurfaceLowest)
+                            .border(1.dp, BurstColors.SubtleHairline, RoundedCornerShape(18.dp))
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Text(
+                            text = "New: $incomingRange (${conflict.incomingMinutes.size}×${conflict.intervalMin}m)",
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = BurstColors.OnSurface
+                        )
+                        Text(
+                            text = "Overlaps active: $existingSummary",
+                            fontSize = 12.sp,
+                            color = BurstColors.OnSurfaceVariant
+                        )
+                        if (conflict.collidingMinutes.isNotEmpty()) {
+                            val collided = conflict.collidingMinutes.sorted().joinToString(", ") {
+                                PolarDialMath.formatTime(it, is24Hour)
+                            }
+                            Text(
+                                text = "Exact collisions: $collided",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = BurstColors.Primary
+                            )
+                        }
+                    }
+                }
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = onReplaceExisting,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp),
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = BurstColors.Primary,
+                            contentColor = Color.White
+                        )
+                    ) {
+                        Text(
+                            text = "Replace existing",
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    Button(
+                        onClick = onKeepBothSkipCollisions,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(46.dp),
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = BurstColors.SurfaceContainer,
+                            contentColor = BurstColors.OnSurface
+                        )
+                    ) {
+                        Text(
+                            text = keepLabel,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(CircleShape)
+                            .clickable(onClick = onDismiss)
+                            .padding(vertical = 6.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Cancel",
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = BurstColors.OnSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+        return
+    }
+
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val antiBounceNestedScroll = rememberAntiBounceSheetNestedScroll()
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = BurstColors.Surface,
-        shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
+        shape = BurstTokens.SheetTopShape
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .nestedScroll(antiBounceNestedScroll)
+                .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
-                .padding(horizontal = 20.dp)
+                .padding(horizontal = BurstTokens.SheetPaddingHorizontal)
                 .padding(bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -887,7 +1097,7 @@ private fun LowAlarmVolumeSheet(
     onRaiseToRecommended: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val useLandscapeModal = rememberUseLandscapeModalLayout()
     val isMuted = volumeStatus.isMuted
     val isLow = volumeStatus.isLow
 
@@ -911,18 +1121,190 @@ private fun LowAlarmVolumeSheet(
         isLow -> "Alarm Volume is Low"
         else -> "Alarm Volume Ready"
     }
+    val recommendedPercent = AlarmVolumeHelper.evaluate(
+        currentVolume = AlarmVolumeHelper.recommendedVolume(volumeStatus.maxVolume),
+        maxVolume = volumeStatus.maxVolume,
+        minVolume = volumeStatus.minVolume
+    ).percent
 
+    if (useLandscapeModal) {
+        AdaptiveWideModalDialog(
+            onDismissRequest = onDismiss,
+            maxDialogWidth = 620.dp
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 18.dp),
+                horizontalArrangement = Arrangement.spacedBy(18.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(
+                    modifier = Modifier.weight(1.35f),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(iconContainerColor),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = iconVector,
+                                contentDescription = null,
+                                tint = iconTint,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                        Text(
+                            text = titleText,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = BurstColors.OnSurface
+                        )
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(BurstColors.SurfaceLowest)
+                            .border(1.dp, BurstColors.SubtleHairline, RoundedCornerShape(18.dp))
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = volumeStatus.explanation,
+                            fontSize = 12.sp,
+                            lineHeight = 16.5.sp,
+                            color = BurstColors.OnSurfaceVariant
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Alarm Volume",
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = BurstColors.OnSurface
+                            )
+                            Text(
+                                text = if (isMuted) "Muted (0%)" else "${volumeStatus.percent}%",
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = iconTint
+                            )
+                        }
+                        if (volumeStatus.maxVolume > volumeStatus.minVolume) {
+                            val steps = (volumeStatus.maxVolume - volumeStatus.minVolume - 1).coerceAtLeast(0)
+                            val sliderValue = if (isMuted) 0f else volumeStatus.currentVolume.toFloat()
+                            Slider(
+                                value = sliderValue,
+                                onValueChange = { raw ->
+                                    val target = raw.roundToInt()
+                                    if (target != volumeStatus.currentVolume || isMuted) {
+                                        onSetVolume(target)
+                                    }
+                                },
+                                valueRange = volumeStatus.minVolume.toFloat()..volumeStatus.maxVolume.toFloat(),
+                                steps = steps,
+                                colors = SliderDefaults.colors(
+                                    thumbColor = if (isLow) BurstColors.Primary else BurstColors.EmeraldIcon,
+                                    activeTrackColor = if (isLow) BurstColors.Primary else BurstColors.EmeraldIcon,
+                                    inactiveTrackColor = BurstColors.SurfaceHighest
+                                )
+                            )
+                        }
+                    }
+                }
+
+                Column(
+                    modifier = Modifier.weight(0.9f),
+                    verticalArrangement = Arrangement.spacedBy(9.dp)
+                ) {
+                    if (isLow) {
+                        Button(
+                            onClick = onRaiseToRecommended,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp),
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = BurstColors.Primary,
+                                contentColor = Color.White
+                            )
+                        ) {
+                            Text(
+                                text = "Turn Up to $recommendedPercent%",
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(CircleShape)
+                                .background(BurstColors.SurfaceLow)
+                                .border(1.dp, BurstColors.SubtleHairline, CircleShape)
+                                .clickable(onClick = onDismiss)
+                                .padding(vertical = 11.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Keep Low Volume",
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = BurstColors.OnSurfaceVariant
+                            )
+                        }
+                    } else {
+                        Button(
+                            onClick = onDismiss,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp),
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = BurstColors.Primary,
+                                contentColor = Color.White
+                            )
+                        ) {
+                            Text(
+                                text = "Done",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
+
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val antiBounceNestedScroll = rememberAntiBounceSheetNestedScroll()
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = BurstColors.Surface,
-        shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
+        shape = BurstTokens.SheetTopShape
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .nestedScroll(antiBounceNestedScroll)
+                .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
-                .padding(horizontal = 20.dp)
+                .padding(horizontal = BurstTokens.SheetPaddingHorizontal)
                 .padding(bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
