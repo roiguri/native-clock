@@ -103,6 +103,7 @@ import com.roiguri.burstalarm.ui.theme.AppThemeMode
 import com.roiguri.burstalarm.ui.theme.BurstAlarmTheme
 import com.roiguri.burstalarm.ui.theme.BurstColors
 import com.roiguri.burstalarm.ui.theme.LocalIs24Hour
+import com.roiguri.burstalarm.ui.timers.TimersMode
 import com.roiguri.burstalarm.ui.timers.TimersScreen
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -135,10 +136,12 @@ private data class PendingOverlapConflict(
 fun BurstApp(
     viewModel: BurstViewModel = viewModel(),
     requestedDestination: BurstDestination? = null,
+    requestedTimersMode: String? = null,
     onConsumeRequestedDestination: () -> Unit = {}
 ) {
     val clusters by viewModel.clusters.collectAsStateWithLifecycle()
     val timers by viewModel.timers.collectAsStateWithLifecycle()
+    val workoutRunState by viewModel.workoutRunState.collectAsStateWithLifecycle()
     val prefs by viewModel.prefs.collectAsStateWithLifecycle()
 
     val showImUpButton = prefs.showImUpButton
@@ -175,9 +178,27 @@ fun BurstApp(
     }
 
     var currentDestination by rememberSaveable { mutableStateOf(BurstDestination.ALARMS) }
-    LaunchedEffect(requestedDestination) {
-        if (requestedDestination != null) {
-            currentDestination = requestedDestination
+    var timersMode by rememberSaveable { mutableStateOf(TimersMode.TIMER) }
+    var workoutDraft by remember { mutableStateOf(prefs.lastWorkoutConfig) }
+    var hasHydratedWorkout by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(prefs.lastWorkoutConfig, prefs.hasSeededInitialData) {
+        if (!hasHydratedWorkout) {
+            workoutDraft = prefs.lastWorkoutConfig
+            if (prefs.hasSeededInitialData) {
+                hasHydratedWorkout = true
+            }
+        }
+    }
+
+    LaunchedEffect(requestedDestination, requestedTimersMode) {
+        if (requestedDestination != null || !requestedTimersMode.isNullOrBlank()) {
+            if (requestedDestination != null) {
+                currentDestination = requestedDestination
+            }
+            if (requestedTimersMode == "WORKOUT") {
+                timersMode = TimersMode.WORKOUT
+            }
             onConsumeRequestedDestination()
         }
     }
@@ -387,10 +408,11 @@ fun BurstApp(
             contentWindowInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout),
             bottomBar = {
                 if (!isWideHorizontal) {
+                    val activeTimersBadge = timers.size + (if (workoutRunState != null && !workoutRunState!!.isComplete) 1 else 0)
                     BurstBottomNavigationBar(
                         currentDestination = currentDestination,
                         onSelect = { currentDestination = it },
-                        activeTimersCount = timers.size
+                        activeTimersCount = activeTimersBadge
                     )
                 }
             }
@@ -401,10 +423,11 @@ fun BurstApp(
                     .padding(innerPadding)
             ) {
                 if (isWideHorizontal) {
+                    val activeTimersBadge = timers.size + (if (workoutRunState != null && !workoutRunState!!.isComplete) 1 else 0)
                     BurstNavigationRail(
                         currentDestination = currentDestination,
                         onSelect = { currentDestination = it },
-                        activeTimersCount = timers.size
+                        activeTimersCount = activeTimersBadge
                     )
                 }
 
@@ -662,6 +685,8 @@ fun BurstApp(
 
                         BurstDestination.TIMERS -> {
                             TimersScreen(
+                                mode = timersMode,
+                                onModeChange = { timersMode = it },
                                 timers = timers,
                                 presetSlots = prefs.timerPresetSlots,
                                 recentLabels = prefs.recentTimerLabels,
@@ -674,7 +699,32 @@ fun BurstApp(
                                 onResumeTimer = { viewModel.resumeTimer(it) },
                                 onAddOneMinute = { viewModel.addOneMinuteToTimer(it) },
                                 onUpdateTimerLabel = { id, label -> viewModel.updateTimerLabel(id, label) },
-                                onDeleteTimer = { viewModel.deleteTimer(it) }
+                                onDeleteTimer = { viewModel.deleteTimer(it) },
+                                workoutDraft = workoutDraft,
+                                onWorkoutDraftChange = { updated ->
+                                    workoutDraft = updated
+                                    viewModel.saveLastWorkoutConfig(updated)
+                                },
+                                workoutTemplates = prefs.workoutTemplates,
+                                recentWorkoutExercises = prefs.recentWorkoutExercises,
+                                workoutSoundPack = prefs.workoutSoundPack,
+                                speakWorkoutExercises = prefs.speakWorkoutExercises,
+                                onSelectWorkoutSoundPack = { viewModel.setWorkoutSoundPack(it) },
+                                onToggleSpeakWorkoutExercises = { viewModel.setSpeakWorkoutExercises(it) },
+                                workoutRunState = workoutRunState,
+                                onStartWorkout = { cfg -> viewModel.startWorkout(cfg) },
+                                onPauseWorkout = { viewModel.pauseWorkout() },
+                                onResumeWorkout = { viewModel.resumeWorkout() },
+                                onSkipWorkoutPhase = { viewModel.skipWorkoutPhase() },
+                                onRestartWorkoutSet = { viewModel.restartWorkoutSet() },
+                                onStopWorkout = { viewModel.stopWorkout() },
+                                onSaveWorkoutTemplate = { tpl ->
+                                    viewModel.saveWorkoutTemplate(tpl)
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar("Saved \"${tpl.name}\"")
+                                    }
+                                },
+                                onDeleteWorkoutTemplate = { id -> viewModel.deleteWorkoutTemplate(id) }
                             )
                         }
 

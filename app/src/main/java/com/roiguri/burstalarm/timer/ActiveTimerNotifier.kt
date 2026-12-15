@@ -6,6 +6,8 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.os.Build
+import android.os.Bundle
 import androidx.core.app.NotificationCompat
 import com.roiguri.burstalarm.MainActivity
 import com.roiguri.burstalarm.model.TimerItem
@@ -14,15 +16,18 @@ import com.roiguri.burstalarm.model.TimerStatus
 import com.roiguri.burstalarm.ui.navigation.BurstDestination
 
 /**
- * Posts and synchronizes silent, ongoing Android notification-shade cards for active
- * (running and paused) timers, using Android's native live countdown chronometer
- * and quick inline actions (Pause/Resume, +1:00, Delete).
+ * Posts and synchronizes Android 16 Live Update (Promoted Ongoing) notifications for
+ * active timers: displays the live countdown chip in the status bar, stays expanded at
+ * the top of the shade with full-width native pill buttons (Pause + Add 1 min while
+ * running; Resume + Delete while paused).
  */
 object ActiveTimerNotifier {
 
     const val CHANNEL_ID = "burst_timer_active_v1"
     private const val NOTIFICATION_ID_BASE = 9000
     private const val NOTIFICATION_ID_MAX = 9999
+    private const val EXTRA_REQUEST_PROMOTED_ONGOING = "android.requestPromotedOngoing"
+    private const val EXTRA_SHORT_CRITICAL_TEXT = "android.shortCriticalText"
 
     fun notificationId(timerId: Long): Int =
         NOTIFICATION_ID_BASE + ((timerId and 0x000003FFL).toInt()).coerceAtLeast(1)
@@ -34,7 +39,6 @@ object ActiveTimerNotifier {
         }
         val expectedIds = activeNonRinging.map { notificationId(it.id) }.toSet()
 
-        // Cancel stale timer notifications that were deleted or transitioned to ringing
         runCatching {
             nm.activeNotifications.forEach { sbn ->
                 if (sbn.id in NOTIFICATION_ID_BASE..NOTIFICATION_ID_MAX && sbn.id !in expectedIds) {
@@ -59,7 +63,16 @@ object ActiveTimerNotifier {
     private fun buildNotification(context: Context, timer: TimerItem): Notification {
         val notifId = notificationId(timer.id)
         val isRunning = timer.status == TimerStatus.RUNNING
-        val title = timer.label.ifBlank { "Timer" }
+        val nowEpoch = System.currentTimeMillis()
+        val remainingMs = timer.currentRemainingMs(nowEpoch)
+        val durationLabel = TimerMath.formatPresetDuration((timer.initialDurationMs / 1000L).toInt())
+
+        val title = if (timer.label.isNotBlank()) timer.label else "$durationLabel timer"
+        val contentText = if (isRunning) {
+            if (timer.label.isNotBlank()) "$durationLabel timer" else "Timer running"
+        } else {
+            "Timer paused · ${TimerMath.formatCountdown(remainingMs)}"
+        }
 
         val openAppPending = PendingIntent.getActivity(
             context,
@@ -77,22 +90,26 @@ object ActiveTimerNotifier {
             ActiveTimerActionReceiver.ACTION_RESUME
         }
         val togglePending = buildActionPendingIntent(context, notifId * 10 + 1, toggleAction, timer.id)
-        val addOnePending = buildActionPendingIntent(
-            context,
-            notifId * 10 + 2,
-            ActiveTimerActionReceiver.ACTION_ADD_ONE_MINUTE,
-            timer.id
-        )
-        val deletePending = buildActionPendingIntent(
-            context,
-            notifId * 10 + 3,
-            ActiveTimerActionReceiver.ACTION_DELETE,
-            timer.id
-        )
+
+        val secondaryAction = if (isRunning) {
+            ActiveTimerActionReceiver.ACTION_ADD_ONE_MINUTE
+        } else {
+            ActiveTimerActionReceiver.ACTION_DELETE
+        }
+        val secondaryLabel = if (isRunning) "Add 1 min" else "Delete"
+        val secondaryPending = buildActionPendingIntent(context, notifId * 10 + 2, secondaryAction, timer.id)
+
+        val promotedExtras = Bundle().apply {
+            putBoolean(EXTRA_REQUEST_PROMOTED_ONGOING, true)
+            if (!isRunning) {
+                putString(EXTRA_SHORT_CRITICAL_TEXT, TimerMath.formatCountdown(remainingMs))
+            }
+        }
 
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
             .setContentTitle(title)
+            .setContentText(contentText)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
@@ -100,20 +117,18 @@ object ActiveTimerNotifier {
             .setOnlyAlertOnce(true)
             .setOngoing(true)
             .setContentIntent(openAppPending)
+            .addExtras(promotedExtras)
             .addAction(0, if (isRunning) "Pause" else "Resume", togglePending)
-            .addAction(0, "+1:00", addOnePending)
-            .addAction(0, "Delete", deletePending)
+            .addAction(0, secondaryLabel, secondaryPending)
 
         if (isRunning) {
             builder
-                .setContentText("Running · ${TimerMath.formatPresetDuration((timer.initialDurationMs / 1000L).toInt())}")
-                .setWhen(timer.endEpochMs)
+                .setWhen(nowEpoch + remainingMs)
                 .setShowWhen(true)
                 .setUsesChronometer(true)
                 .setChronometerCountDown(true)
         } else {
             builder
-                .setContentText("Paused · ${TimerMath.formatCountdown(timer.remainingMs)}")
                 .setShowWhen(false)
                 .setUsesChronometer(false)
         }

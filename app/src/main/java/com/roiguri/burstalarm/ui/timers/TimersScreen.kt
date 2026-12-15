@@ -84,18 +84,29 @@ import com.roiguri.burstalarm.model.TimerItem
 import com.roiguri.burstalarm.model.TimerMath
 import com.roiguri.burstalarm.model.TimerPreset
 import com.roiguri.burstalarm.model.TimerStatus
+import com.roiguri.burstalarm.model.WorkoutConfig
+import com.roiguri.burstalarm.model.WorkoutSoundPack
 import com.roiguri.burstalarm.ui.AdaptiveLayoutMath
 import com.roiguri.burstalarm.ui.BurstWindowLayout
 import com.roiguri.burstalarm.ui.designsystem.BurstFonts
+import com.roiguri.burstalarm.ui.designsystem.BurstSegmentedControl
 import com.roiguri.burstalarm.ui.designsystem.BurstTokens
 import com.roiguri.burstalarm.ui.theme.BurstColors
+import com.roiguri.burstalarm.workout.WorkoutRunState
 import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
+enum class TimersMode(val label: String) {
+    TIMER("Timer"),
+    WORKOUT("Workout")
+}
+
 @Composable
 fun TimersScreen(
+    mode: TimersMode,
+    onModeChange: (TimersMode) -> Unit,
     timers: List<TimerItem>,
     presetSlots: List<TimerPreset?>,
     recentLabels: List<String>,
@@ -107,8 +118,56 @@ fun TimersScreen(
     onAddOneMinute: (TimerItem) -> Unit,
     onUpdateTimerLabel: (Long, String) -> Unit,
     onDeleteTimer: (TimerItem) -> Unit,
+    workoutDraft: WorkoutConfig,
+    onWorkoutDraftChange: (WorkoutConfig) -> Unit,
+    workoutTemplates: List<WorkoutConfig>,
+    recentWorkoutExercises: List<String>,
+    workoutSoundPack: WorkoutSoundPack,
+    speakWorkoutExercises: Boolean,
+    onSelectWorkoutSoundPack: (WorkoutSoundPack) -> Unit,
+    onToggleSpeakWorkoutExercises: (Boolean) -> Unit,
+    workoutRunState: WorkoutRunState?,
+    onStartWorkout: (WorkoutConfig) -> Unit,
+    onPauseWorkout: () -> Unit,
+    onResumeWorkout: () -> Unit,
+    onSkipWorkoutPhase: () -> Unit,
+    onRestartWorkoutSet: () -> Unit,
+    onStopWorkout: () -> Unit,
+    onSaveWorkoutTemplate: (WorkoutConfig) -> Unit,
+    onDeleteWorkoutTemplate: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    if (mode == TimersMode.WORKOUT) {
+        WorkoutModeContent(
+            draftConfig = workoutDraft,
+            onDraftChange = onWorkoutDraftChange,
+            templates = workoutTemplates,
+            recentExercises = recentWorkoutExercises,
+            soundPack = workoutSoundPack,
+            speakExercises = speakWorkoutExercises,
+            onSelectSoundPack = onSelectWorkoutSoundPack,
+            onToggleSpeakExercises = onToggleSpeakWorkoutExercises,
+            runState = workoutRunState,
+            onStartWorkout = onStartWorkout,
+            onPauseWorkout = onPauseWorkout,
+            onResumeWorkout = onResumeWorkout,
+            onSkipPhase = onSkipWorkoutPhase,
+            onRestartSet = onRestartWorkoutSet,
+            onStopWorkout = onStopWorkout,
+            onSaveTemplate = onSaveWorkoutTemplate,
+            onDeleteTemplate = onDeleteWorkoutTemplate,
+            headerContent = {
+                TimersHeaderRow(
+                    mode = mode,
+                    onModeChange = onModeChange,
+                    showCloseComposer = false,
+                    onCloseComposer = {}
+                )
+            },
+            modifier = modifier
+        )
+        return
+    }
     var rawDigits by rememberSaveable { mutableStateOf("") }
     var draftLabel by rememberSaveable { mutableStateOf("") }
     var showComposerOverlay by rememberSaveable { mutableStateOf(false) }
@@ -163,9 +222,9 @@ fun TimersScreen(
                         .fillMaxHeight()
                 ) {
                     TimersHeaderRow(
-                        showNewButton = false,
+                        mode = mode,
+                        onModeChange = onModeChange,
                         showCloseComposer = false,
-                        onOpenComposer = {},
                         onCloseComposer = {}
                     )
                     Spacer(modifier = Modifier.height(10.dp))
@@ -251,9 +310,9 @@ fun TimersScreen(
                         .padding(horizontal = 18.dp, vertical = 8.dp)
                 ) {
                     TimersHeaderRow(
-                        showNewButton = false,
+                        mode = mode,
+                        onModeChange = onModeChange,
                         showCloseComposer = timers.isNotEmpty(),
-                        onOpenComposer = {},
                         onCloseComposer = { showComposerOverlay = false }
                     )
                     Row(
@@ -341,9 +400,9 @@ fun TimersScreen(
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         TimersHeaderRow(
-                            showNewButton = false,
+                            mode = mode,
+                            onModeChange = onModeChange,
                             showCloseComposer = timers.isNotEmpty(),
-                            onOpenComposer = {},
                             onCloseComposer = { showComposerOverlay = false }
                         )
                         Spacer(modifier = Modifier.height(8.dp))
@@ -404,9 +463,9 @@ fun TimersScreen(
                         .padding(top = 10.dp)
                 ) {
                     TimersHeaderRow(
-                        showNewButton = false,
+                        mode = mode,
+                        onModeChange = onModeChange,
                         showCloseComposer = false,
-                        onOpenComposer = {},
                         onCloseComposer = {}
                     )
                     Spacer(modifier = Modifier.height(10.dp))
@@ -517,9 +576,9 @@ fun TimersScreen(
 
 @Composable
 private fun TimersHeaderRow(
-    showNewButton: Boolean,
+    mode: TimersMode,
+    onModeChange: (TimersMode) -> Unit,
     showCloseComposer: Boolean,
-    onOpenComposer: () -> Unit,
     onCloseComposer: () -> Unit
 ) {
     Row(
@@ -536,47 +595,36 @@ private fun TimersHeaderRow(
             letterSpacing = (-0.4).sp,
             color = BurstColors.OnSurface
         )
-        when {
-            showNewButton -> {
-                Row(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(BurstColors.Primary)
-                        .clickable(role = Role.Button, onClick = onOpenComposer)
-                        .padding(horizontal = 14.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Add,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Text(
-                        text = "New",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color.White
-                    )
-                }
-            }
-            showCloseComposer -> {
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (showCloseComposer) {
                 Box(
                     modifier = Modifier
                         .clip(CircleShape)
                         .background(BurstColors.SurfaceHigh)
                         .clickable(role = Role.Button, onClick = onCloseComposer)
-                        .padding(horizontal = 14.dp, vertical = 7.dp)
+                        .padding(horizontal = 12.dp, vertical = 7.dp)
                 ) {
                     Text(
                         text = "Active",
-                        fontSize = 13.sp,
+                        fontSize = 12.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = BurstColors.OnSurface
                     )
                 }
             }
+
+            BurstSegmentedControl(
+                options = TimersMode.entries,
+                selected = mode,
+                labelFor = { it.label },
+                onSelect = onModeChange,
+                compact = true,
+                modifier = Modifier.width(172.dp)
+            )
         }
     }
 }

@@ -22,6 +22,7 @@ import com.roiguri.burstalarm.ui.theme.resolveIs24Hour
 class MainActivity : ComponentActivity() {
 
     private val requestedDestination = mutableStateOf<BurstDestination?>(null)
+    private val requestedTimersMode = mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -50,7 +51,11 @@ class MainActivity : ComponentActivity() {
                 BurstApp(
                     viewModel = vm,
                     requestedDestination = requestedDestination.value,
-                    onConsumeRequestedDestination = { requestedDestination.value = null }
+                    requestedTimersMode = requestedTimersMode.value,
+                    onConsumeRequestedDestination = {
+                        requestedDestination.value = null
+                        requestedTimersMode.value = null
+                    }
                 )
             }
         }
@@ -63,13 +68,20 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleDestinationIntent(intent: Intent?) {
-        val raw = intent?.getStringExtra(EXTRA_START_DESTINATION) ?: return
-        BurstDestination.entries.find { it.name == raw }?.let { dest ->
-            requestedDestination.value = dest
+        val raw = intent?.getStringExtra(EXTRA_START_DESTINATION)
+        if (raw != null) {
+            BurstDestination.entries.find { it.name == raw }?.let { dest ->
+                requestedDestination.value = dest
+            }
+        }
+        val mode = intent?.getStringExtra(EXTRA_TIMERS_MODE)
+        if (!mode.isNullOrBlank()) {
+            requestedTimersMode.value = mode
         }
     }
 
     companion object {
         const val EXTRA_START_DESTINATION = "extra_start_destination"
+        const val EXTRA_TIMERS_MODE = "extra_timers_mode"
     }
 }

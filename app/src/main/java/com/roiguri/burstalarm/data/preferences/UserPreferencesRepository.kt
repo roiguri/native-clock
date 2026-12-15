@@ -14,6 +14,9 @@ import com.roiguri.burstalarm.model.DialState
 import com.roiguri.burstalarm.model.TimeFormatMode
 import com.roiguri.burstalarm.model.TimerMath
 import com.roiguri.burstalarm.model.TimerPreset
+import com.roiguri.burstalarm.model.WorkoutConfig
+import com.roiguri.burstalarm.model.WorkoutMath
+import com.roiguri.burstalarm.model.WorkoutSoundPack
 import com.roiguri.burstalarm.ui.theme.AppThemeMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -38,7 +41,12 @@ data class UserPreferences(
     val alarmSoundUri: String = "",
     val alarmSoundTitle: String = "Default alarm",
     val timerPresetSlots: List<TimerPreset?> = TimerPresetSlotsCodec.defaultSlots(),
-    val recentTimerLabels: List<String> = emptyList()
+    val recentTimerLabels: List<String> = emptyList(),
+    val workoutTemplates: List<WorkoutConfig> = WorkoutTemplatesCodec.defaultTemplates(),
+    val lastWorkoutConfig: WorkoutConfig = WorkoutTemplatesCodec.defaultConfig(),
+    val recentWorkoutExercises: List<String> = emptyList(),
+    val workoutSoundPack: WorkoutSoundPack = WorkoutSoundPack.RACE_BEEPS,
+    val speakWorkoutExercises: Boolean = false
 ) {
     fun toDialState(): DialState = DialState(
         startMin = lastDialStartMin,
@@ -238,6 +246,154 @@ object RecentTimerLabelsCodec {
     }
 }
 
+/**
+ * Pure-Kotlin serializer for WorkoutConfig templates and last-used config.
+ * Record format per line:
+ * "id|escapedName|prepSec|workSec|restSec|sets|cycles|cycleRestSec|ex1,ex2,..."
+ */
+object WorkoutTemplatesCodec {
+
+    fun defaultConfig(): WorkoutConfig = defaultTemplates()[1]
+
+    fun defaultTemplates(): List<WorkoutConfig> = listOf(
+        WorkoutConfig(
+            id = "tabata",
+            name = "Tabata",
+            prepSec = 10,
+            workSec = 20,
+            restSec = 10,
+            sets = 8,
+            cycles = 1,
+            cycleRestSec = 60
+        ),
+        WorkoutConfig(
+            id = "hiit",
+            name = "HIIT",
+            prepSec = 10,
+            workSec = 40,
+            restSec = 20,
+            sets = 4,
+            cycles = 3,
+            cycleRestSec = 60
+        ),
+        WorkoutConfig(
+            id = "emom",
+            name = "EMOM",
+            prepSec = 10,
+            workSec = 60,
+            restSec = 0,
+            sets = 10,
+            cycles = 1,
+            cycleRestSec = 60
+        )
+    )
+
+    fun encodeOne(config: WorkoutConfig): String {
+        val exercisesJoined = config.setExercises.joinToString(",") { escapeItem(it) }
+        return listOf(
+            escapeField(config.id),
+            escapeField(config.name),
+            config.prepSec.toString(),
+            config.workSec.toString(),
+            config.restSec.toString(),
+            config.sets.toString(),
+            config.cycles.toString(),
+            config.cycleRestSec.toString(),
+            exercisesJoined
+        ).joinToString("|")
+    }
+
+    fun decodeOne(raw: String?): WorkoutConfig? {
+        if (raw.isNullOrBlank()) return null
+        val parts = splitUnescaped(raw, '|')
+        if (parts.size < 8) return null
+        val id = unescape(parts[0]).ifBlank { "custom" }
+        val name = unescape(parts[1]).ifBlank { "Workout" }
+        val prep = parts[2].toIntOrNull()?.coerceIn(0, WorkoutMath.MAX_PHASE_SEC) ?: return null
+        val work = parts[3].toIntOrNull()?.coerceIn(WorkoutMath.MIN_WORK_SEC, WorkoutMath.MAX_PHASE_SEC) ?: return null
+        val rest = parts[4].toIntOrNull()?.coerceIn(0, WorkoutMath.MAX_PHASE_SEC) ?: return null
+        val sets = parts[5].toIntOrNull()?.coerceIn(WorkoutMath.MIN_SETS, WorkoutMath.MAX_SETS) ?: return null
+        val cycles = parts[6].toIntOrNull()?.coerceIn(WorkoutMath.MIN_CYCLES, WorkoutMath.MAX_CYCLES) ?: return null
+        val cycleRest = parts[7].toIntOrNull()?.coerceIn(0, WorkoutMath.MAX_PHASE_SEC) ?: return null
+        val exercises = if (parts.size >= 9 && parts[8].isNotEmpty()) {
+            splitUnescaped(parts[8], ',').map { unescape(it) }
+        } else {
+            emptyList()
+        }
+        return WorkoutConfig(
+            id = id,
+            name = name,
+            prepSec = prep,
+            workSec = work,
+            restSec = rest,
+            sets = sets,
+            cycles = cycles,
+            cycleRestSec = cycleRest,
+            setExercises = exercises
+        )
+    }
+
+    fun encodeList(templates: List<WorkoutConfig>): String =
+        templates.joinToString("\n") { encodeOne(it) }
+
+    fun decodeList(raw: String?): List<WorkoutConfig> {
+        if (raw.isNullOrBlank()) return defaultTemplates()
+        val parsed = raw.split("\n").mapNotNull { decodeOne(it) }
+        return if (parsed.isEmpty()) defaultTemplates() else parsed
+    }
+
+    private fun escapeField(s: String): String = s
+        .replace("\\", "\\\\")
+        .replace("\n", "\\n")
+        .replace("|", "\\p")
+
+    private fun escapeItem(s: String): String = escapeField(s)
+        .replace(",", "\\c")
+
+    private fun unescape(s: String): String {
+        val out = StringBuilder(s.length)
+        var i = 0
+        while (i < s.length) {
+            if (s[i] == '\\' && i + 1 < s.length) {
+                when (s[i + 1]) {
+                    '\\' -> out.append('\\')
+                    'n' -> out.append('\n')
+                    'p' -> out.append('|')
+                    'c' -> out.append(',')
+                    else -> out.append(s[i + 1])
+                }
+                i += 2
+            } else {
+                out.append(s[i])
+                i++
+            }
+        }
+        return out.toString()
+    }
+
+    private fun splitUnescaped(input: String, delimiter: Char): List<String> {
+        val out = mutableListOf<String>()
+        val cur = StringBuilder()
+        var escaped = false
+        for (ch in input) {
+            if (escaped) {
+                cur.append('\\').append(ch)
+                escaped = false
+            } else if (ch == '\\') {
+                escaped = true
+            } else if (ch == delimiter) {
+                out.add(cur.toString())
+                cur.clear()
+            } else {
+                cur.append(ch)
+            }
+        }
+        if (escaped) cur.append('\\')
+        out.add(cur.toString())
+        return out
+    }
+}
+
 class UserPreferencesRepository(private val context: Context) {
 
     private object Keys {
@@ -255,6 +411,11 @@ class UserPreferencesRepository(private val context: Context) {
         val ALARM_SOUND_TITLE = stringPreferencesKey("alarm_sound_title")
         val TIMER_PRESET_SLOTS = stringPreferencesKey("timer_preset_slots")
         val RECENT_TIMER_LABELS = stringPreferencesKey("recent_timer_labels")
+        val WORKOUT_TEMPLATES = stringPreferencesKey("workout_templates")
+        val LAST_WORKOUT_CONFIG = stringPreferencesKey("last_workout_config")
+        val RECENT_WORKOUT_EXERCISES = stringPreferencesKey("recent_workout_exercises")
+        val WORKOUT_SOUND_PACK = stringPreferencesKey("workout_sound_pack")
+        val SPEAK_WORKOUT_EXERCISES = booleanPreferencesKey("speak_workout_exercises")
     }
 
     val preferencesFlow: Flow<UserPreferences> = context.burstPreferencesDataStore.data
@@ -276,7 +437,13 @@ class UserPreferencesRepository(private val context: Context) {
                 alarmSoundUri = prefs[Keys.ALARM_SOUND_URI] ?: "",
                 alarmSoundTitle = prefs[Keys.ALARM_SOUND_TITLE] ?: "Default alarm",
                 timerPresetSlots = TimerPresetSlotsCodec.decode(prefs[Keys.TIMER_PRESET_SLOTS]),
-                recentTimerLabels = RecentTimerLabelsCodec.decode(prefs[Keys.RECENT_TIMER_LABELS])
+                recentTimerLabels = RecentTimerLabelsCodec.decode(prefs[Keys.RECENT_TIMER_LABELS]),
+                workoutTemplates = WorkoutTemplatesCodec.decodeList(prefs[Keys.WORKOUT_TEMPLATES]),
+                lastWorkoutConfig = WorkoutTemplatesCodec.decodeOne(prefs[Keys.LAST_WORKOUT_CONFIG])
+                    ?: WorkoutTemplatesCodec.defaultConfig(),
+                recentWorkoutExercises = RecentTimerLabelsCodec.decode(prefs[Keys.RECENT_WORKOUT_EXERCISES]),
+                workoutSoundPack = WorkoutSoundPack.fromStored(prefs[Keys.WORKOUT_SOUND_PACK]),
+                speakWorkoutExercises = prefs[Keys.SPEAK_WORKOUT_EXERCISES] ?: false
             )
         }
 
@@ -356,6 +523,42 @@ class UserPreferencesRepository(private val context: Context) {
             val current = RecentTimerLabelsCodec.decode(prefs[Keys.RECENT_TIMER_LABELS])
             val next = TimerMath.recordRecentTag(current, trimmed)
             prefs[Keys.RECENT_TIMER_LABELS] = RecentTimerLabelsCodec.encode(next)
+        }
+    }
+
+    suspend fun saveLastWorkoutConfig(config: WorkoutConfig) {
+        context.burstPreferencesDataStore.edit { prefs ->
+            prefs[Keys.LAST_WORKOUT_CONFIG] = WorkoutTemplatesCodec.encodeOne(config)
+        }
+    }
+
+    suspend fun saveWorkoutTemplates(templates: List<WorkoutConfig>) {
+        context.burstPreferencesDataStore.edit { prefs ->
+            prefs[Keys.WORKOUT_TEMPLATES] = WorkoutTemplatesCodec.encodeList(templates)
+        }
+    }
+
+    suspend fun recordWorkoutExercises(exercises: List<String>) {
+        val valid = exercises.map { it.trim() }.filter { it.isNotEmpty() }
+        if (valid.isEmpty()) return
+        context.burstPreferencesDataStore.edit { prefs ->
+            var current = RecentTimerLabelsCodec.decode(prefs[Keys.RECENT_WORKOUT_EXERCISES])
+            valid.forEach { ex ->
+                current = WorkoutMath.recordRecentExercise(current, ex, maxCount = 20)
+            }
+            prefs[Keys.RECENT_WORKOUT_EXERCISES] = RecentTimerLabelsCodec.encode(current)
+        }
+    }
+
+    suspend fun setWorkoutSoundPack(pack: WorkoutSoundPack) {
+        context.burstPreferencesDataStore.edit { prefs ->
+            prefs[Keys.WORKOUT_SOUND_PACK] = pack.name
+        }
+    }
+
+    suspend fun setSpeakWorkoutExercises(enabled: Boolean) {
+        context.burstPreferencesDataStore.edit { prefs ->
+            prefs[Keys.SPEAK_WORKOUT_EXERCISES] = enabled
         }
     }
 }

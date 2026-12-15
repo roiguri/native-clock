@@ -17,11 +17,16 @@ import com.roiguri.burstalarm.model.TimeFormatMode
 import com.roiguri.burstalarm.model.TimerItem
 import com.roiguri.burstalarm.model.TimerPreset
 import com.roiguri.burstalarm.model.TimerStatus
+import com.roiguri.burstalarm.model.WorkoutConfig
+import com.roiguri.burstalarm.model.WorkoutSoundPack
 import com.roiguri.burstalarm.timer.ActiveTimerNotifier
 import com.roiguri.burstalarm.timer.TimerIntentExtras
 import com.roiguri.burstalarm.timer.TimerRingingService
 import com.roiguri.burstalarm.timer.TimerScheduler
 import com.roiguri.burstalarm.ui.theme.AppThemeMode
+import com.roiguri.burstalarm.workout.WorkoutRunState
+import com.roiguri.burstalarm.workout.WorkoutSessionService
+import com.roiguri.burstalarm.workout.WorkoutSessionStore
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
@@ -52,6 +57,8 @@ class BurstViewModel(application: Application) : AndroidViewModel(application) {
             started = SharingStarted.WhileSubscribed(5_000),
             initialValue = emptyList()
         )
+
+    val workoutRunState: StateFlow<WorkoutRunState?> = WorkoutSessionStore.runState
 
     val prefs: StateFlow<UserPreferences> = repository.preferencesFlow
         .stateIn(
@@ -335,6 +342,89 @@ class BurstViewModel(application: Application) : AndroidViewModel(application) {
             prefsRepo.updateTimerPresetSlotAtomically(slotIdx, target.copy(isPinned = nextPinned))
         }
         return nextPinned
+    }
+
+    // --- Workout Interval Timers ---
+
+    fun saveLastWorkoutConfig(config: WorkoutConfig) {
+        viewModelScope.launch {
+            prefsRepo.saveLastWorkoutConfig(config)
+            if (config.setExercises.isNotEmpty()) {
+                prefsRepo.recordWorkoutExercises(config.setExercises)
+            }
+        }
+    }
+
+    fun startWorkout(config: WorkoutConfig) {
+        viewModelScope.launch {
+            prefsRepo.saveLastWorkoutConfig(config)
+            if (config.setExercises.isNotEmpty()) {
+                prefsRepo.recordWorkoutExercises(config.setExercises)
+            }
+        }
+        WorkoutSessionService.start(getApplication(), config)
+    }
+
+    fun pauseWorkout() {
+        WorkoutSessionService.sendAction(getApplication(), WorkoutSessionService.ACTION_PAUSE)
+    }
+
+    fun resumeWorkout() {
+        WorkoutSessionService.sendAction(getApplication(), WorkoutSessionService.ACTION_RESUME)
+    }
+
+    fun skipWorkoutPhase() {
+        WorkoutSessionService.sendAction(getApplication(), WorkoutSessionService.ACTION_SKIP_PHASE)
+    }
+
+    fun restartWorkoutSet() {
+        WorkoutSessionService.sendAction(getApplication(), WorkoutSessionService.ACTION_RESTART_SET)
+    }
+
+    fun stopWorkout() {
+        WorkoutSessionService.sendAction(getApplication(), WorkoutSessionService.ACTION_STOP)
+    }
+
+    fun saveWorkoutTemplate(template: WorkoutConfig) {
+        viewModelScope.launch {
+            val current = prefs.value.workoutTemplates
+            val trimmedName = template.name.trim().ifBlank { "Custom" }
+            val normalized = template.copy(
+                id = template.id.ifBlank { "custom_${System.currentTimeMillis()}" },
+                name = trimmedName
+            )
+            val existingIdx = current.indexOfFirst { it.id == normalized.id }
+            val next = if (existingIdx >= 0) {
+                current.mapIndexed { i, item -> if (i == existingIdx) normalized else item }
+            } else {
+                current + normalized
+            }
+            prefsRepo.saveWorkoutTemplates(next)
+            if (normalized.setExercises.isNotEmpty()) {
+                prefsRepo.recordWorkoutExercises(normalized.setExercises)
+            }
+        }
+    }
+
+    fun deleteWorkoutTemplate(templateId: String) {
+        viewModelScope.launch {
+            val next = prefs.value.workoutTemplates.filterNot { it.id == templateId }
+            if (next.isNotEmpty()) {
+                prefsRepo.saveWorkoutTemplates(next)
+            }
+        }
+    }
+
+    fun setWorkoutSoundPack(pack: WorkoutSoundPack) {
+        viewModelScope.launch {
+            prefsRepo.setWorkoutSoundPack(pack)
+        }
+    }
+
+    fun setSpeakWorkoutExercises(enabled: Boolean) {
+        viewModelScope.launch {
+            prefsRepo.setSpeakWorkoutExercises(enabled)
+        }
     }
 
     private suspend fun recordRecentPresetInternal(startMin: Int, count: Int, intervalMin: Int) {
