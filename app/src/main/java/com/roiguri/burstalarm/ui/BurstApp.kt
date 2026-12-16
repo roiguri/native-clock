@@ -6,11 +6,19 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.database.ContentObserver
 import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import android.view.HapticFeedbackConstants
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.VolumeDown
@@ -60,6 +68,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -69,10 +78,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -292,10 +307,28 @@ fun BurstApp(
     }
 
     DisposableEffect(context) {
+        val refreshVolume = {
+            val latest = AlarmVolumeHelper.check(context)
+            if (latest != alarmVolumeStatus) {
+                alarmVolumeStatus = latest
+            }
+        }
+        val volumeObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                refreshVolume()
+            }
+        }
         val volumeReceiver = object : BroadcastReceiver() {
             override fun onReceive(ctx: Context?, intent: Intent?) {
-                alarmVolumeStatus = AlarmVolumeHelper.check(context)
+                refreshVolume()
             }
+        }
+        runCatching {
+            context.contentResolver.registerContentObserver(
+                Settings.System.CONTENT_URI,
+                true,
+                volumeObserver
+            )
         }
         runCatching {
             ContextCompat.registerReceiver(
@@ -306,6 +339,7 @@ fun BurstApp(
             )
         }
         onDispose {
+            runCatching { context.contentResolver.unregisterContentObserver(volumeObserver) }
             runCatching { context.unregisterReceiver(volumeReceiver) }
         }
     }
@@ -915,11 +949,16 @@ fun BurstApp(
         LowAlarmVolumeSheet(
             volumeStatus = alarmVolumeStatus,
             onSetVolume = { newVol ->
-                alarmVolumeStatus = AlarmVolumeHelper.setAlarmVolume(
+                val updated = AlarmVolumeHelper.setAlarmVolume(
                     context = context,
                     volume = newVol,
                     showSystemUi = false
                 )
+                alarmVolumeStatus = updated
+                updated
+            },
+            onOpenSystemVolume = {
+                AlarmVolumeHelper.showSystemAlarmVolumeSlider(context)
             },
             onRaiseToRecommended = {
                 alarmVolumeStatus = AlarmVolumeHelper.raiseToRecommended(context)
@@ -1192,10 +1231,12 @@ private fun OverlapConflictSheet(
 @Composable
 private fun LowAlarmVolumeSheet(
     volumeStatus: AlarmVolumeStatus,
-    onSetVolume: (Int) -> Unit,
+    onSetVolume: (Int) -> AlarmVolumeStatus,
+    onOpenSystemVolume: () -> Unit,
     onRaiseToRecommended: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val view = LocalView.current
     val useLandscapeModal = rememberUseLandscapeModalLayout()
     val isMuted = volumeStatus.isMuted
     val isLow = volumeStatus.isLow
@@ -1205,16 +1246,34 @@ private fun LowAlarmVolumeSheet(
         isLow -> Icons.AutoMirrored.Rounded.VolumeDown
         else -> Icons.AutoMirrored.Rounded.VolumeUp
     }
-    val iconContainerColor = when {
-        isMuted -> BurstColors.PrimaryFixed
-        isLow -> BurstColors.SecondaryFixed
-        else -> BurstColors.EmeraldTint
-    }
-    val iconTint = when {
-        isMuted -> BurstColors.Primary
-        isLow -> BurstColors.Secondary
-        else -> BurstColors.EmeraldIcon
-    }
+    val iconContainerColor by animateColorAsState(
+        targetValue = when {
+            isMuted -> BurstColors.PrimaryFixed
+            isLow -> BurstColors.SecondaryFixed
+            else -> BurstColors.EmeraldTint
+        },
+        animationSpec = tween(180),
+        label = "volIconBg"
+    )
+    val iconTint by animateColorAsState(
+        targetValue = when {
+            isMuted -> BurstColors.Primary
+            isLow -> BurstColors.Secondary
+            else -> BurstColors.EmeraldIcon
+        },
+        animationSpec = tween(180),
+        label = "volIconTint"
+    )
+    val sliderAccent by animateColorAsState(
+        targetValue = if (isLow) BurstColors.Primary else BurstColors.EmeraldIcon,
+        animationSpec = tween(180),
+        label = "volSliderAccent"
+    )
+    val keepLowAlpha by animateFloatAsState(
+        targetValue = if (isLow) 1f else 0f,
+        animationSpec = tween(160),
+        label = "keepLowAlpha"
+    )
     val titleText = when {
         isMuted -> "Alarm Volume is Muted"
         isLow -> "Alarm Volume is Low"
@@ -1225,6 +1284,99 @@ private fun LowAlarmVolumeSheet(
         maxVolume = volumeStatus.maxVolume,
         minVolume = volumeStatus.minVolume
     ).percent
+
+    val systemFloat = if (isMuted) {
+        volumeStatus.minVolume.toFloat()
+    } else {
+        volumeStatus.currentVolume.toFloat()
+    }
+    var isDragging by remember { mutableStateOf(false) }
+    var dragValue by remember { mutableFloatStateOf(systemFloat) }
+    var hitOsFloor by remember { mutableStateOf(false) }
+
+    LaunchedEffect(systemFloat, isDragging) {
+        if (!isDragging) {
+            if (dragValue != systemFloat) {
+                hitOsFloor = false
+            }
+            dragValue = systemFloat
+        }
+    }
+    val settledSliderValue by animateFloatAsState(
+        targetValue = dragValue,
+        animationSpec = tween(durationMillis = 120),
+        label = "volSliderSettled"
+    )
+    val floorHintAlpha by animateFloatAsState(
+        targetValue = if (hitOsFloor) 1f else 0f,
+        animationSpec = tween(160),
+        label = "volFloorHintAlpha"
+    )
+
+    @Composable
+    fun SmoothAlarmSlider() {
+        if (volumeStatus.maxVolume > volumeStatus.minVolume) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Slider(
+                    value = if (isDragging) dragValue else settledSliderValue,
+                    onValueChange = { raw ->
+                        isDragging = true
+                        dragValue = raw
+                        val target = raw.roundToInt().coerceIn(volumeStatus.minVolume, volumeStatus.maxVolume)
+                        if (target != volumeStatus.currentVolume || (isMuted && target > 0)) {
+                            val result = onSetVolume(target)
+                            if (target < result.currentVolume) {
+                                hitOsFloor = true
+                            } else {
+                                if (target > volumeStatus.currentVolume) hitOsFloor = false
+                                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            }
+                        }
+                    },
+                    onValueChangeFinished = {
+                        isDragging = false
+                        dragValue = if (isMuted) {
+                            volumeStatus.minVolume.toFloat()
+                        } else {
+                            volumeStatus.currentVolume.toFloat()
+                        }
+                    },
+                    valueRange = volumeStatus.minVolume.toFloat()..volumeStatus.maxVolume.toFloat(),
+                    colors = SliderDefaults.colors(
+                        thumbColor = sliderAccent,
+                        activeTrackColor = sliderAccent,
+                        inactiveTrackColor = BurstColors.SurfaceHighest
+                    )
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(18.dp)
+                        .alpha(floorHintAlpha),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Use volume buttons to go lower · ",
+                        fontSize = 11.sp,
+                        color = BurstColors.Outline,
+                        maxLines = 1
+                    )
+                    Text(
+                        text = "System",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = BurstColors.Primary,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable(enabled = hitOsFloor, role = Role.Button, onClick = onOpenSystemVolume)
+                            .padding(horizontal = 4.dp)
+                    )
+                }
+            }
+        }
+    }
 
     if (useLandscapeModal) {
         AdaptiveWideModalDialog(
@@ -1269,12 +1421,13 @@ private fun LowAlarmVolumeSheet(
                         )
                     }
 
+                    val cardShape = RoundedCornerShape(BurstTokens.InnerCardCornerCompact)
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(18.dp))
+                            .clip(cardShape)
                             .background(BurstColors.SurfaceLowest)
-                            .border(1.dp, BurstColors.SubtleHairline, RoundedCornerShape(18.dp))
+                            .border(1.dp, BurstColors.SubtleHairline, cardShape)
                             .padding(horizontal = 14.dp, vertical = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
@@ -1282,6 +1435,9 @@ private fun LowAlarmVolumeSheet(
                             text = volumeStatus.explanation,
                             fontSize = 12.sp,
                             lineHeight = 16.5.sp,
+                            minLines = 2,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
                             color = BurstColors.OnSurfaceVariant
                         )
                         Row(
@@ -1297,31 +1453,16 @@ private fun LowAlarmVolumeSheet(
                             )
                             Text(
                                 text = if (isMuted) "Muted (0%)" else "${volumeStatus.percent}%",
-                                fontSize = 12.5.sp,
-                                fontWeight = FontWeight.SemiBold,
+                                style = TextStyle(
+                                    fontFamily = FontFamily.SansSerif,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontFeatureSettings = "tnum"
+                                ),
                                 color = iconTint
                             )
                         }
-                        if (volumeStatus.maxVolume > volumeStatus.minVolume) {
-                            val steps = (volumeStatus.maxVolume - volumeStatus.minVolume - 1).coerceAtLeast(0)
-                            val sliderValue = if (isMuted) 0f else volumeStatus.currentVolume.toFloat()
-                            Slider(
-                                value = sliderValue,
-                                onValueChange = { raw ->
-                                    val target = raw.roundToInt()
-                                    if (target != volumeStatus.currentVolume || isMuted) {
-                                        onSetVolume(target)
-                                    }
-                                },
-                                valueRange = volumeStatus.minVolume.toFloat()..volumeStatus.maxVolume.toFloat(),
-                                steps = steps,
-                                colors = SliderDefaults.colors(
-                                    thumbColor = if (isLow) BurstColors.Primary else BurstColors.EmeraldIcon,
-                                    activeTrackColor = if (isLow) BurstColors.Primary else BurstColors.EmeraldIcon,
-                                    inactiveTrackColor = BurstColors.SurfaceHighest
-                                )
-                            )
-                        }
+                        SmoothAlarmSlider()
                     }
                 }
 
@@ -1329,59 +1470,40 @@ private fun LowAlarmVolumeSheet(
                     modifier = Modifier.weight(0.9f),
                     verticalArrangement = Arrangement.spacedBy(9.dp)
                 ) {
-                    if (isLow) {
-                        Button(
-                            onClick = onRaiseToRecommended,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp),
-                            shape = CircleShape,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = BurstColors.Primary,
-                                contentColor = Color.White
-                            )
-                        ) {
-                            Text(
-                                text = "Turn Up to $recommendedPercent%",
-                                fontSize = 13.5.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(CircleShape)
-                                .background(BurstColors.SurfaceLow)
-                                .border(1.dp, BurstColors.SubtleHairline, CircleShape)
-                                .clickable(onClick = onDismiss)
-                                .padding(vertical = 11.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "Keep Low Volume",
-                                fontSize = 12.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = BurstColors.OnSurfaceVariant
-                            )
-                        }
-                    } else {
-                        Button(
-                            onClick = onDismiss,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp),
-                            shape = CircleShape,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = BurstColors.Primary,
-                                contentColor = Color.White
-                            )
-                        ) {
-                            Text(
-                                text = "Done",
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
+                    Button(
+                        onClick = if (isLow) onRaiseToRecommended else onDismiss,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp),
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = BurstColors.Primary,
+                            contentColor = Color.White
+                        )
+                    ) {
+                        Text(
+                            text = if (isLow) "Turn Up to $recommendedPercent%" else "Done",
+                            fontSize = if (isLow) 13.5.sp else 14.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .alpha(keepLowAlpha)
+                            .clip(CircleShape)
+                            .background(BurstColors.SurfaceLow)
+                            .border(1.dp, BurstColors.SubtleHairline, CircleShape)
+                            .clickable(enabled = isLow, role = Role.Button, onClick = onDismiss)
+                            .padding(vertical = 11.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Keep Low Volume",
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = BurstColors.OnSurfaceVariant
+                        )
                     }
                 }
             }
@@ -1429,12 +1551,13 @@ private fun LowAlarmVolumeSheet(
                 )
             }
 
+            val cardShape = RoundedCornerShape(BurstTokens.InnerCardCorner)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(22.dp))
+                    .clip(cardShape)
                     .background(BurstColors.SurfaceLowest)
-                    .border(1.dp, BurstColors.SubtleHairline, RoundedCornerShape(22.dp))
+                    .border(1.dp, BurstColors.SubtleHairline, cardShape)
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -1442,6 +1565,9 @@ private fun LowAlarmVolumeSheet(
                     text = volumeStatus.explanation,
                     fontSize = 13.5.sp,
                     lineHeight = 19.sp,
+                    minLines = 2,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                     color = BurstColors.OnSurfaceVariant
                 )
 
@@ -1458,91 +1584,52 @@ private fun LowAlarmVolumeSheet(
                     )
                     Text(
                         text = if (isMuted) "Muted (0%)" else "${volumeStatus.percent}%",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        style = TextStyle(
+                            fontFamily = FontFamily.SansSerif,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            fontFeatureSettings = "tnum"
+                        ),
                         color = iconTint
                     )
                 }
 
-                if (volumeStatus.maxVolume > volumeStatus.minVolume) {
-                    val steps = (volumeStatus.maxVolume - volumeStatus.minVolume - 1).coerceAtLeast(0)
-                    val sliderValue = if (isMuted) 0f else volumeStatus.currentVolume.toFloat()
-                    Slider(
-                        value = sliderValue,
-                        onValueChange = { raw ->
-                            val target = raw.roundToInt()
-                            if (target != volumeStatus.currentVolume || isMuted) {
-                                onSetVolume(target)
-                            }
-                        },
-                        valueRange = volumeStatus.minVolume.toFloat()..volumeStatus.maxVolume.toFloat(),
-                        steps = steps,
-                        colors = SliderDefaults.colors(
-                            thumbColor = if (isLow) BurstColors.Primary else BurstColors.EmeraldIcon,
-                            activeTrackColor = if (isLow) BurstColors.Primary else BurstColors.EmeraldIcon,
-                            inactiveTrackColor = BurstColors.SurfaceHighest
-                        )
-                    )
-                }
+                SmoothAlarmSlider()
             }
 
-            if (isLow) {
-                val recommendedPercent = AlarmVolumeHelper.evaluate(
-                    currentVolume = AlarmVolumeHelper.recommendedVolume(volumeStatus.maxVolume),
-                    maxVolume = volumeStatus.maxVolume,
-                    minVolume = volumeStatus.minVolume
-                ).percent
-                Button(
-                    onClick = onRaiseToRecommended,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(54.dp),
-                    shape = CircleShape,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = BurstColors.Primary,
-                        contentColor = Color.White
-                    )
-                ) {
-                    Text(
-                        text = "Turn Up to $recommendedPercent%",
-                        fontSize = 14.5.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
+            Button(
+                onClick = if (isLow) onRaiseToRecommended else onDismiss,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(54.dp),
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = BurstColors.Primary,
+                    contentColor = Color.White
+                )
+            ) {
+                Text(
+                    text = if (isLow) "Turn Up to $recommendedPercent%" else "Done",
+                    fontSize = 14.5.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
 
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(CircleShape)
-                        .clickable(onClick = onDismiss)
-                        .padding(vertical = 8.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "Keep Low Volume",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = BurstColors.OnSurfaceVariant
-                    )
-                }
-            } else {
-                Button(
-                    onClick = onDismiss,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(54.dp),
-                    shape = CircleShape,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = BurstColors.Primary,
-                        contentColor = Color.White
-                    )
-                ) {
-                    Text(
-                        text = "Done",
-                        fontSize = 14.5.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .alpha(keepLowAlpha)
+                    .clip(CircleShape)
+                    .clickable(enabled = isLow, role = Role.Button, onClick = onDismiss)
+                    .padding(vertical = 8.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "Keep Low Volume",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = BurstColors.OnSurfaceVariant
+                )
             }
         }
     }
