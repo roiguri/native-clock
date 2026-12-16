@@ -65,6 +65,9 @@ data class BurstPalette(
     val emeraldBorder: Color,
     val emeraldInk: Color,
     val emeraldIcon: Color,
+    val error: Color,
+    val onError: Color,
+    val errorContainer: Color,
     val dialNightTrack: Color,
     val dialDayTrack: Color
 )
@@ -103,6 +106,9 @@ private val LightBurstPalette = BurstPalette(
     emeraldBorder = Color(0xFFA7F3D0),
     emeraldInk = Color(0xFF065F46),
     emeraldIcon = Color(0xFF059669),
+    error = Color(0xFFBA1A1A),
+    onError = Color(0xFFFFFFFF),
+    errorContainer = Color(0xFFFFDAD6),
     dialNightTrack = Color(0xFFE3E2E0),
     dialDayTrack = Color(0xFFFFDDAF)
 )
@@ -141,6 +147,9 @@ private val DarkBurstPalette = BurstPalette(
     emeraldBorder = Color(0xFF1F5C44),
     emeraldInk = Color(0xFF6EE7B7),
     emeraldIcon = Color(0xFF34D399),
+    error = Color(0xFFFFB4AB),
+    onError = Color(0xFF690005),
+    errorContainer = Color(0xFF4E1615),
     dialNightTrack = Color(0xFF3D3835),
     dialDayTrack = Color(0xFF3F2D0E)
 )
@@ -198,6 +207,10 @@ object BurstColors {
     val EmeraldInk: Color @Composable @ReadOnlyComposable get() = LocalBurstPalette.current.emeraldInk
     val EmeraldIcon: Color @Composable @ReadOnlyComposable get() = LocalBurstPalette.current.emeraldIcon
 
+    val Error: Color @Composable @ReadOnlyComposable get() = LocalBurstPalette.current.error
+    val OnError: Color @Composable @ReadOnlyComposable get() = LocalBurstPalette.current.onError
+    val ErrorContainer: Color @Composable @ReadOnlyComposable get() = LocalBurstPalette.current.errorContainer
+
     val DialNightTrack: Color @Composable @ReadOnlyComposable get() = LocalBurstPalette.current.dialNightTrack
     val DialDayTrack: Color @Composable @ReadOnlyComposable get() = LocalBurstPalette.current.dialDayTrack
 }
@@ -227,7 +240,10 @@ private val HorologicalExpressiveLightColors = lightColorScheme(
     surfaceContainerHigh = LightBurstPalette.surfaceHigh,
     surfaceContainerHighest = LightBurstPalette.surfaceHighest,
     outline = LightBurstPalette.outline,
-    outlineVariant = LightBurstPalette.outlineVariant
+    outlineVariant = LightBurstPalette.outlineVariant,
+    error = LightBurstPalette.error,
+    onError = LightBurstPalette.onError,
+    errorContainer = LightBurstPalette.errorContainer
 )
 
 private val HorologicalExpressiveDarkColors = darkColorScheme(
@@ -255,7 +271,10 @@ private val HorologicalExpressiveDarkColors = darkColorScheme(
     surfaceContainerHigh = DarkBurstPalette.surfaceHigh,
     surfaceContainerHighest = DarkBurstPalette.surfaceHighest,
     outline = DarkBurstPalette.outline,
-    outlineVariant = DarkBurstPalette.outlineVariant
+    outlineVariant = DarkBurstPalette.outlineVariant,
+    error = DarkBurstPalette.error,
+    onError = DarkBurstPalette.onError,
+    errorContainer = DarkBurstPalette.errorContainer
 )
 
 private val HorologicalTypography = Typography(

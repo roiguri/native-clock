@@ -33,11 +33,13 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.TimerOff
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -67,6 +69,7 @@ import androidx.compose.ui.unit.sp
 import com.roiguri.burstalarm.model.TimerMath
 import com.roiguri.burstalarm.ui.AdaptiveLayoutMath
 import com.roiguri.burstalarm.ui.designsystem.BurstFonts
+import com.roiguri.burstalarm.ui.designsystem.BurstSlideToDismissBar
 import com.roiguri.burstalarm.ui.theme.BurstColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -160,29 +163,38 @@ fun TimerRingingScreen(
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     AddOneMinuteButton(onClick = onAddOneMinute)
-                    TimerSlideToDismissBar(onDismiss = onDismiss)
+                    BurstSlideToDismissBar(
+                        label = "Slide to dismiss",
+                        icon = Icons.Rounded.Timer,
+                        iconContentDescription = "Slide to dismiss timer",
+                        onDismissed = onDismiss,
+                        trackHeight = 72.dp
+                    )
                 }
             }
         } else {
+            val isTinySplitScreen = maxHeight < AdaptiveLayoutMath.COMPACT_HEIGHT_MAX_DP.dp
+            val clockSp = if (isTinySplitScreen) 64.sp else 84.sp
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 24.dp, vertical = 28.dp),
+                    .then(if (isTinySplitScreen) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+                    .padding(horizontal = 24.dp, vertical = if (isTinySplitScreen) 14.dp else 28.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.SpaceBetween
+                verticalArrangement = if (isTinySplitScreen) Arrangement.spacedBy(16.dp) else Arrangement.SpaceBetween
             ) {
                 TimerRingingHeaderBadge(label = label, pulseAlpha = pulseAlpha)
 
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    verticalArrangement = Arrangement.spacedBy(if (isTinySplitScreen) 6.dp else 12.dp)
                 ) {
                     Text(
                         text = "00:00",
                         style = TextStyle(
                             fontFamily = clockFont,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 84.sp,
+                            fontSize = clockSp,
                             letterSpacing = (-2.5).sp,
                             fontFeatureSettings = "tnum",
                             platformStyle = noFontPad
@@ -209,7 +221,12 @@ fun TimerRingingScreen(
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     AddOneMinuteButton(onClick = onAddOneMinute)
-                    TimerSlideToDismissBar(onDismiss = onDismiss)
+                    BurstSlideToDismissBar(
+                        label = "Slide to dismiss",
+                        icon = Icons.Rounded.Timer,
+                        iconContentDescription = "Slide to dismiss timer",
+                        onDismissed = onDismiss
+                    )
                 }
             }
         }
@@ -274,88 +291,5 @@ private fun AddOneMinuteButton(onClick: () -> Unit) {
                 fontFeatureSettings = "tnum"
             )
         )
-    }
-}
-
-@Composable
-private fun TimerSlideToDismissBar(
-    onDismiss: () -> Unit
-) {
-    val haptic = LocalHapticFeedback.current
-    val scope = rememberCoroutineScope()
-    val density = LocalDensity.current
-    val thumbOffsetPx = remember { Animatable(0f) }
-
-    BoxWithConstraints(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(68.dp)
-            .clip(CircleShape)
-            .background(BurstColors.SurfaceLow)
-            .border(1.dp, BurstColors.SubtleHairline, CircleShape)
-            .padding(6.dp)
-    ) {
-        val thumbSize = 56.dp
-        val maxSlidePx = with(density) { (maxWidth - thumbSize).toPx().coerceAtLeast(1f) }
-        val progress = (thumbOffsetPx.value / maxSlidePx).coerceIn(0f, 1f)
-
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .alpha((1f - progress * 1.4f).coerceIn(0f, 1f)),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "Slide to dismiss",
-                fontSize = 14.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = BurstColors.OnSurfaceVariant
-            )
-            Spacer(modifier = Modifier.width(4.dp))
-            Icon(
-                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                contentDescription = null,
-                tint = BurstColors.Outline,
-                modifier = Modifier.size(18.dp)
-            )
-        }
-
-        Box(
-            modifier = Modifier
-                .offset { IntOffset(thumbOffsetPx.value.roundToInt(), 0) }
-                .size(thumbSize)
-                .clip(CircleShape)
-                .background(BurstColors.Primary)
-                .draggable(
-                    orientation = Orientation.Horizontal,
-                    state = rememberDraggableState { delta ->
-                        scope.launch {
-                            thumbOffsetPx.snapTo((thumbOffsetPx.value + delta).coerceIn(0f, maxSlidePx))
-                        }
-                    },
-                    onDragStopped = {
-                        if (thumbOffsetPx.value >= maxSlidePx * 0.72f) {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            onDismiss()
-                        } else {
-                            scope.launch {
-                                thumbOffsetPx.animateTo(
-                                    targetValue = 0f,
-                                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
-                                )
-                            }
-                        }
-                    }
-                ),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.TimerOff,
-                contentDescription = "Slide to dismiss timer",
-                tint = Color.White,
-                modifier = Modifier.size(24.dp)
-            )
-        }
     }
 }

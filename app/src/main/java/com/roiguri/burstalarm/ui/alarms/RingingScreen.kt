@@ -88,6 +88,7 @@ import com.roiguri.burstalarm.model.AlarmInstance
 import com.roiguri.burstalarm.ui.AdaptiveLayoutMath
 import com.roiguri.burstalarm.ui.BurstWindowLayout
 import com.roiguri.burstalarm.ui.designsystem.BurstFonts
+import com.roiguri.burstalarm.ui.designsystem.BurstSlideToDismissBar
 import com.roiguri.burstalarm.ui.theme.BurstAlarmTheme
 import com.roiguri.burstalarm.ui.theme.BurstColors
 import com.roiguri.burstalarm.ui.theme.LocalIs24Hour
@@ -521,10 +522,11 @@ fun RingingScreen(
                         }
                     }
 
-                    SlideToDismissBar(
+                    BurstSlideToDismissBar(
                         label = if (isLastOfBurst) "Slide to dismiss final" else "Slide to dismiss",
+                        icon = Icons.Rounded.Alarm,
                         onDismissed = onDismissCurrent,
-                        trackHeight = 62.dp
+                        trackHeight = 72.dp
                     )
                 }
             }
@@ -764,8 +766,9 @@ fun RingingScreen(
                         }
                     }
 
-                    SlideToDismissBar(
+                    BurstSlideToDismissBar(
                         label = if (isLastOfBurst) "Slide to dismiss final" else "Slide to dismiss",
+                        icon = Icons.Rounded.Alarm,
                         onDismissed = onDismissCurrent,
                         modifier = Modifier.widthIn(max = 380.dp)
                     )
@@ -880,120 +883,6 @@ private fun BurstProgressBar(
                             else -> BurstColors.SurfaceHighest
                         }
                     )
-            )
-        }
-    }
-}
-
-@Composable
-private fun SlideToDismissBar(
-    label: String,
-    onDismissed: () -> Unit,
-    modifier: Modifier = Modifier,
-    trackHeight: Dp = 68.dp
-) {
-    val haptics = LocalHapticFeedback.current
-    val density = LocalDensity.current
-    val scope = rememberCoroutineScope()
-
-    val horizontalPad = 6.dp
-    val thumbSize = trackHeight - horizontalPad * 2
-
-    val dragOffsetPx = remember { Animatable(0f) }
-    var triggered by remember { mutableStateOf(false) }
-
-    BoxWithConstraints(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(trackHeight)
-            .shadow(4.dp, CircleShape, ambientColor = Color(0x24AC2D00))
-            .clip(CircleShape)
-            .background(BurstColors.SurfaceContainer)
-            .border(1.5.dp, BurstColors.Primary.copy(alpha = 0.30f), CircleShape)
-            .padding(horizontalPad),
-        contentAlignment = Alignment.CenterStart
-    ) {
-        val maxSlidePx = with(density) { (maxWidth - thumbSize).toPx().coerceAtLeast(1f) }
-        val progress = (dragOffsetPx.value / maxSlidePx).coerceIn(0f, 1f)
-
-        // Subtle progress fill behind thumb
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .clip(CircleShape)
-                .background(BurstColors.Primary.copy(alpha = 0.08f + progress * 0.22f))
-        )
-
-        // Centered instructional label + chevron (fades out as user slides)
-        Row(
-            modifier = Modifier
-                .align(Alignment.Center)
-                .alpha((1f - progress * 1.4f).coerceIn(0f, 1f)),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Spacer(modifier = Modifier.width(24.dp))
-            Text(
-                text = label,
-                fontSize = if (trackHeight < 66.dp) 14.5.sp else 15.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = BurstColors.OnSurface,
-                maxLines = 1,
-                softWrap = false
-            )
-            Icon(
-                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                contentDescription = null,
-                tint = BurstColors.Primary,
-                modifier = Modifier.size(20.dp)
-            )
-        }
-
-        // Draggable Vermilion Thumb
-        Box(
-            modifier = Modifier
-                .offset { IntOffset(dragOffsetPx.value.roundToInt(), 0) }
-                .size(thumbSize)
-                .shadow(4.dp, CircleShape, ambientColor = Color(0x33AC2D00))
-                .clip(CircleShape)
-                .background(BurstColors.Primary)
-                .draggable(
-                    orientation = Orientation.Horizontal,
-                    enabled = !triggered,
-                    state = rememberDraggableState { delta ->
-                        scope.launch {
-                            val next = (dragOffsetPx.value + delta).coerceIn(0f, maxSlidePx)
-                            dragOffsetPx.snapTo(next)
-                        }
-                    },
-                    onDragStopped = {
-                        if (dragOffsetPx.value >= maxSlidePx * 0.80f) {
-                            triggered = true
-                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            scope.launch {
-                                dragOffsetPx.animateTo(maxSlidePx, tween(120))
-                                onDismissed()
-                            }
-                        } else {
-                            scope.launch {
-                                dragOffsetPx.animateTo(
-                                    0f,
-                                    spring(
-                                        dampingRatio = Spring.DampingRatioMediumBouncy,
-                                        stiffness = Spring.StiffnessMedium
-                                    )
-                                )
-                            }
-                        }
-                    }
-                ),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.AlarmOff,
-                contentDescription = label,
-                tint = Color.White,
-                modifier = Modifier.size(if (trackHeight < 66.dp) 22.dp else 24.dp)
             )
         }
     }

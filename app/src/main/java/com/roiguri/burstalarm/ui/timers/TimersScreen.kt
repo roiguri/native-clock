@@ -87,7 +87,10 @@ import com.roiguri.burstalarm.model.TimerStatus
 import com.roiguri.burstalarm.model.WorkoutConfig
 import com.roiguri.burstalarm.model.WorkoutSoundPack
 import com.roiguri.burstalarm.ui.AdaptiveLayoutMath
+import com.roiguri.burstalarm.ui.AdaptiveWideModalDialog
 import com.roiguri.burstalarm.ui.BurstWindowLayout
+import com.roiguri.burstalarm.ui.rememberUseLandscapeModalLayout
+import com.roiguri.burstalarm.ui.designsystem.BurstConfirmDialog
 import com.roiguri.burstalarm.ui.designsystem.BurstFonts
 import com.roiguri.burstalarm.ui.designsystem.BurstSegmentedControl
 import com.roiguri.burstalarm.ui.designsystem.BurstTokens
@@ -174,6 +177,15 @@ fun TimersScreen(
     var showPresetsSheet by rememberSaveable { mutableStateOf(false) }
     var showDraftLabelDialog by rememberSaveable { mutableStateOf(false) }
     var editingLabelTimerId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var pendingDeleteTimerId by rememberSaveable { mutableStateOf<Long?>(null) }
+
+    val handleRequestDeleteTimer: (TimerItem) -> Unit = { timer ->
+        if (timer.status == TimerStatus.RINGING) {
+            onDeleteTimer(timer)
+        } else {
+            pendingDeleteTimerId = timer.id
+        }
+    }
 
     val hasRunningTimer = timers.any { it.status == TimerStatus.RUNNING }
     var nowEpochMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -282,7 +294,7 @@ fun TimersScreen(
                     } else {
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
-                            verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.Bottom),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
                             contentPadding = PaddingValues(top = 8.dp, bottom = 16.dp)
                         ) {
                             items(timers, key = { it.id }) { timer ->
@@ -294,7 +306,7 @@ fun TimersScreen(
                                     onAddOneMinute = { onAddOneMinute(timer) },
                                     onPause = { onPauseTimer(timer) },
                                     onResume = { onResumeTimer(timer) },
-                                    onDelete = { onDeleteTimer(timer) }
+                                    onDelete = { handleRequestDeleteTimer(timer) }
                                 )
                             }
                         }
@@ -489,7 +501,7 @@ fun TimersScreen(
                                     onAddOneMinute = { onAddOneMinute(timer) },
                                     onPause = { onPauseTimer(timer) },
                                     onResume = { onResumeTimer(timer) },
-                                    onDelete = { onDeleteTimer(timer) }
+                                    onDelete = { handleRequestDeleteTimer(timer) }
                                 )
                             }
                         }
@@ -510,7 +522,7 @@ fun TimersScreen(
                                     onAddOneMinute = { onAddOneMinute(timer) },
                                     onPause = { onPauseTimer(timer) },
                                     onResume = { onResumeTimer(timer) },
-                                    onDelete = { onDeleteTimer(timer) }
+                                    onDelete = { handleRequestDeleteTimer(timer) }
                                 )
                             }
                         }
@@ -570,6 +582,23 @@ fun TimersScreen(
                 editingLabelTimerId = null
             },
             onDismiss = { editingLabelTimerId = null }
+        )
+    }
+
+    val deleteTimer = pendingDeleteTimerId?.let { id -> timers.find { it.id == id } }
+    if (deleteTimer != null) {
+        val durationLabel = TimerMath.formatPresetDuration((deleteTimer.initialDurationMs / 1000L).toInt())
+        val desc = if (deleteTimer.label.isNotBlank()) "'${deleteTimer.label}' ($durationLabel)" else "$durationLabel timer"
+        BurstConfirmDialog(
+            title = "Delete timer?",
+            message = "Stop and remove $desc?",
+            confirmLabel = "Delete",
+            destructive = true,
+            onConfirm = {
+                onDeleteTimer(deleteTimer)
+                pendingDeleteTimerId = null
+            },
+            onDismiss = { pendingDeleteTimerId = null }
         )
     }
 }
@@ -786,14 +815,20 @@ private fun LabelTriggerPill(
             overflow = TextOverflow.Ellipsis
         )
         if (hasLabel) {
-            Icon(
-                imageVector = Icons.Rounded.Close,
-                contentDescription = "Clear tag",
-                tint = BurstColors.OnPrimaryFixedVariant,
+            Box(
                 modifier = Modifier
-                    .size(15.dp)
-                    .clickable(onClick = onClear)
-            )
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button, onClick = onClear),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "Clear tag",
+                    tint = BurstColors.OnPrimaryFixedVariant,
+                    modifier = Modifier.size(15.dp)
+                )
+            }
         }
     }
 }
@@ -1250,14 +1285,116 @@ private fun TimerTagAutocompleteDialog(
     onDismiss: () -> Unit
 ) {
     val view = LocalView.current
+    val useLandscapeModal = rememberUseLandscapeModalLayout()
     var text by remember(initialLabel) { mutableStateOf(initialLabel) }
     val suggestions = remember(text, recentLabels) {
         TimerMath.filterTagSuggestions(query = text, recentTags = recentLabels, maxCount = 8)
     }
 
+    @Composable
+    fun DialogBody() {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { if (it.length <= 28) text = it },
+                placeholder = { Text("e.g. Pasta, Tea, Laundry") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = BurstColors.Primary,
+                    unfocusedBorderColor = BurstColors.SubtleHairline,
+                    focusedTextColor = BurstColors.OnSurface,
+                    unfocusedTextColor = BurstColors.OnSurface
+                )
+            )
+
+            if (suggestions.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = if (text.isBlank()) "RECENT TAGS" else "SUGGESTIONS",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.9.sp,
+                        color = BurstColors.Outline
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        suggestions.forEach { tag ->
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(BurstColors.SurfaceLow)
+                                    .border(0.75.dp, BurstColors.SubtleHairline, CircleShape)
+                                    .clickable(role = Role.Button) {
+                                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                        onConfirm(tag)
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = tag,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = BurstColors.OnSurface
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (useLandscapeModal) {
+        AdaptiveWideModalDialog(
+            onDismissRequest = onDismiss,
+            maxDialogWidth = 520.dp
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "Timer Tag",
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 18.sp,
+                    color = BurstColors.OnSurface
+                )
+                DialogBody()
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(onClick = onDismiss) {
+                        Text("Cancel", color = BurstColors.OnSurfaceVariant)
+                    }
+                    Button(
+                        onClick = { onConfirm(text.trim()) },
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = BurstColors.Primary,
+                            contentColor = Color.White
+                        )
+                    ) {
+                        Text("Save", fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+        return
+    }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = BurstColors.Surface,
+        shape = RoundedCornerShape(28.dp),
         titleContentColor = BurstColors.OnSurface,
         textContentColor = BurstColors.OnSurfaceVariant,
         title = {
@@ -1267,64 +1404,17 @@ private fun TimerTagAutocompleteDialog(
                 fontSize = 18.sp
             )
         },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedTextField(
-                    value = text,
-                    onValueChange = { if (it.length <= 28) text = it },
-                    placeholder = { Text("e.g. Pasta, Tea, Laundry") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = BurstColors.Primary,
-                        unfocusedBorderColor = BurstColors.SubtleHairline,
-                        focusedTextColor = BurstColors.OnSurface,
-                        unfocusedTextColor = BurstColors.OnSurface
-                    )
-                )
-
-                if (suggestions.isNotEmpty()) {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text = if (text.isBlank()) "RECENT TAGS" else "SUGGESTIONS",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            letterSpacing = 0.9.sp,
-                            color = BurstColors.Outline
-                        )
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            suggestions.forEach { tag ->
-                                Box(
-                                    modifier = Modifier
-                                        .clip(CircleShape)
-                                        .background(BurstColors.SurfaceLow)
-                                        .border(0.75.dp, BurstColors.SubtleHairline, CircleShape)
-                                        .clickable {
-                                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                                            onConfirm(tag)
-                                        }
-                                        .padding(horizontal = 12.dp, vertical = 6.dp)
-                                ) {
-                                    Text(
-                                        text = tag,
-                                        fontSize = 12.5.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = BurstColors.OnSurface
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        },
+        text = { DialogBody() },
         confirmButton = {
-            TextButton(onClick = { onConfirm(text.trim()) }) {
-                Text("Save", color = BurstColors.Primary, fontWeight = FontWeight.SemiBold)
+            Button(
+                onClick = { onConfirm(text.trim()) },
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = BurstColors.Primary,
+                    contentColor = Color.White
+                )
+            ) {
+                Text("Save", fontWeight = FontWeight.SemiBold)
             }
         },
         dismissButton = {

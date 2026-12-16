@@ -1242,21 +1242,31 @@ private fun BurstControlsStrip(
         ) {
             Box(
                 modifier = Modifier
-                    .size(if (tight) 25.dp else 28.dp)
+                    .size(
+                        width = if (tight) 32.dp else 38.dp,
+                        height = if (tight) 30.dp else 34.dp
+                    )
                     .clip(CircleShape)
-                    .background(if (alarmCount > 1) BurstColors.SurfaceHigh else Color.Transparent)
                     .clickable(enabled = alarmCount > 1) {
                         view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                         onAdjustBurstCount(-1)
                     },
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Remove,
-                    contentDescription = "Fewer alarms",
-                    tint = if (alarmCount > 1) BurstColors.OnSurface else BurstColors.Outline.copy(alpha = 0.4f),
-                    modifier = Modifier.size(if (tight) 13.dp else 14.dp)
-                )
+                Box(
+                    modifier = Modifier
+                        .size(if (tight) 25.dp else 28.dp)
+                        .clip(CircleShape)
+                        .background(if (alarmCount > 1) BurstColors.SurfaceHigh else Color.Transparent),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Remove,
+                        contentDescription = "Fewer alarms",
+                        tint = if (alarmCount > 1) BurstColors.OnSurface else BurstColors.Outline.copy(alpha = 0.4f),
+                        modifier = Modifier.size(if (tight) 13.dp else 14.dp)
+                    )
+                }
             }
             Text(
                 text = if (isBurst) "$alarmCount alarms" else "1 alarm",
@@ -1272,21 +1282,31 @@ private fun BurstControlsStrip(
             )
             Box(
                 modifier = Modifier
-                    .size(if (tight) 25.dp else 28.dp)
+                    .size(
+                        width = if (tight) 32.dp else 38.dp,
+                        height = if (tight) 30.dp else 34.dp
+                    )
                     .clip(CircleShape)
-                    .background(if (alarmCount < maxBurstAlarms) BurstColors.SurfaceHigh else Color.Transparent)
                     .clickable(enabled = alarmCount < maxBurstAlarms) {
                         view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                         onAdjustBurstCount(1)
                     },
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Add,
-                    contentDescription = "More alarms",
-                    tint = if (alarmCount < maxBurstAlarms) BurstColors.OnSurface else BurstColors.Outline.copy(alpha = 0.4f),
-                    modifier = Modifier.size(if (tight) 13.dp else 14.dp)
-                )
+                Box(
+                    modifier = Modifier
+                        .size(if (tight) 25.dp else 28.dp)
+                        .clip(CircleShape)
+                        .background(if (alarmCount < maxBurstAlarms) BurstColors.SurfaceHigh else Color.Transparent),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = "More alarms",
+                        tint = if (alarmCount < maxBurstAlarms) BurstColors.OnSurface else BurstColors.Outline.copy(alpha = 0.4f),
+                        modifier = Modifier.size(if (tight) 13.dp else 14.dp)
+                    )
+                }
             }
         }
 

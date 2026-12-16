@@ -6,6 +6,8 @@ import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -74,8 +76,12 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -85,12 +91,19 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.roiguri.burstalarm.model.AlarmCluster
 import com.roiguri.burstalarm.ui.AdaptiveEndSideSheet
 import com.roiguri.burstalarm.ui.AdaptiveWideModalDialog
+import com.roiguri.burstalarm.ui.designsystem.BurstConfirmDialog
+import com.roiguri.burstalarm.ui.designsystem.BurstDonePill
+import com.roiguri.burstalarm.ui.designsystem.BurstModalBottomSheet
+import com.roiguri.burstalarm.ui.designsystem.BurstSwitch
+import com.roiguri.burstalarm.ui.designsystem.BurstTokens
+import com.roiguri.burstalarm.ui.designsystem.rememberAntiBounceSheetNestedScroll
 import com.roiguri.burstalarm.ui.rememberUseLandscapeModalLayout
 import com.roiguri.burstalarm.ui.theme.BurstColors
 import com.roiguri.burstalarm.ui.theme.LocalIs24Hour
@@ -145,12 +158,9 @@ fun BurstsSheet(
             )
         }
     } else {
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(
-            onDismissRequest = onDismiss,
-            sheetState = sheetState,
-            containerColor = BurstColors.Surface,
-            shape = RoundedCornerShape(topStart = 36.dp, topEnd = 36.dp)
+        val antiBounceNestedScroll = rememberAntiBounceSheetNestedScroll()
+        BurstModalBottomSheet(
+            onDismissRequest = onDismiss
         ) {
             BurstsPaneBody(
                 activeClusters = activeClusters,
@@ -168,10 +178,11 @@ fun BurstsSheet(
                 onArchiveCluster = onArchiveCluster,
                 onDeleteCluster = onDeleteCluster,
                 onRearmCluster = onRearmCluster,
+                listModifier = Modifier.nestedScroll(antiBounceNestedScroll),
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
-                    .padding(horizontal = 20.dp)
+                    .padding(horizontal = BurstTokens.SheetPaddingHorizontal)
             )
         }
     }
@@ -243,6 +254,7 @@ private fun BurstsPaneBody(
     onArchiveCluster: (Long) -> Unit,
     onDeleteCluster: (Long) -> Unit,
     onRearmCluster: (Long) -> Unit,
+    listModifier: Modifier = Modifier,
     modifier: Modifier = Modifier
 ) {
     // Start all active bursts collapsed by default; preserve UI state across rotation
@@ -307,25 +319,10 @@ private fun BurstsPaneBody(
             }
 
             if (showDoneButton) {
-                Box(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(BurstColors.SurfaceHigh)
-                        .clickable(onClick = onDismiss)
-                        .padding(
-                            horizontal = if (compact) 14.dp else 18.dp,
-                            vertical = if (compact) 7.dp else 8.dp
-                        )
-                ) {
-                    Text(
-                        text = "Done",
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        softWrap = false,
-                        color = BurstColors.OnSurface
-                    )
-                }
+                BurstDonePill(
+                    onClick = onDismiss,
+                    compact = compact
+                )
             }
         }
 
@@ -335,7 +332,7 @@ private fun BurstsPaneBody(
         LazyColumn(
             verticalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 14.dp),
             contentPadding = PaddingValues(bottom = if (compact) 12.dp else 32.dp),
-            modifier = Modifier
+            modifier = listModifier
                 .fillMaxWidth()
                 .then(if (compact) Modifier.weight(1f) else Modifier)
         ) {
@@ -442,45 +439,16 @@ private fun BurstsPaneBody(
         } else {
             PolarDialMath.formatTime(deleteTarget.firstMinute, is24Hour)
         }
-        AlertDialog(
-            onDismissRequest = { pendingDeleteClusterId = null },
-            containerColor = BurstColors.Surface,
-            shape = RoundedCornerShape(28.dp),
-            title = {
-                Text(
-                    text = if (deleteTarget.isBurst) "Delete burst?" else "Delete alarm?",
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = BurstColors.OnSurface
-                )
+        BurstConfirmDialog(
+            title = if (deleteTarget.isBurst) "Delete burst?" else "Delete alarm?",
+            message = "Permanently remove $rangeLabel? This cannot be undone.",
+            confirmLabel = "Delete",
+            destructive = true,
+            onConfirm = {
+                onDeleteCluster(deleteTarget.id)
+                pendingDeleteClusterId = null
             },
-            text = {
-                Text(
-                    text = "Permanently remove $rangeLabel? This cannot be undone.",
-                    fontSize = 14.sp,
-                    color = BurstColors.OnSurfaceVariant
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        onDeleteCluster(deleteTarget.id)
-                        pendingDeleteClusterId = null
-                    },
-                    shape = CircleShape,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFFBA1A1A),
-                        contentColor = Color.White
-                    )
-                ) {
-                    Text("Delete", fontWeight = FontWeight.SemiBold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingDeleteClusterId = null }) {
-                    Text("Cancel", color = BurstColors.OnSurfaceVariant)
-                }
-            }
+            onDismiss = { pendingDeleteClusterId = null }
         )
     }
 }
@@ -748,7 +716,7 @@ fun DirectTimeEditDialog(
                                 Text(
                                     text = "Hour",
                                     fontSize = 10.5.sp,
-                                    color = if (hourField.text.isNotEmpty() && !hourValid) Color(0xFFBA1A1A) else BurstColors.Outline
+                                    color = if (hourField.text.isNotEmpty() && !hourValid) BurstColors.Error else BurstColors.Outline
                                 )
                             }
                             Text(
@@ -783,7 +751,7 @@ fun DirectTimeEditDialog(
                                 Text(
                                     text = "Minute",
                                     fontSize = 10.5.sp,
-                                    color = if (minField.text.isNotEmpty() && !minValid) Color(0xFFBA1A1A) else BurstColors.Outline
+                                    color = if (minField.text.isNotEmpty() && !minValid) BurstColors.Error else BurstColors.Outline
                                 )
                             }
                             if (!is24Hour) {
@@ -797,7 +765,16 @@ fun DirectTimeEditDialog(
                                             modifier = Modifier
                                                 .clip(RoundedCornerShape(10.dp))
                                                 .background(if (selected) BurstColors.Primary else BurstColors.SurfaceLow)
-                                                .clickable { isPm = pmFlag }
+                                                .selectable(
+                                                    selected = selected,
+                                                    role = Role.RadioButton,
+                                                    onClick = {
+                                                        if (!selected) {
+                                                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                                            isPm = pmFlag
+                                                        }
+                                                    }
+                                                )
                                                 .padding(horizontal = 10.dp, vertical = 6.dp),
                                             contentAlignment = Alignment.Center
                                         ) {
@@ -1014,7 +991,7 @@ fun DirectTimeEditDialog(
                             Text(
                                 text = "Hour",
                                 fontSize = 11.sp,
-                                color = if (hourField.text.isNotEmpty() && !hourValid) Color(0xFFBA1A1A) else BurstColors.Outline
+                                color = if (hourField.text.isNotEmpty() && !hourValid) BurstColors.Error else BurstColors.Outline
                             )
                         }
 
@@ -1051,7 +1028,7 @@ fun DirectTimeEditDialog(
                             Text(
                                 text = "Minute",
                                 fontSize = 11.sp,
-                                color = if (minField.text.isNotEmpty() && !minValid) Color(0xFFBA1A1A) else BurstColors.Outline
+                                color = if (minField.text.isNotEmpty() && !minValid) BurstColors.Error else BurstColors.Outline
                             )
                         }
 
@@ -1066,7 +1043,16 @@ fun DirectTimeEditDialog(
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(10.dp))
                                             .background(if (selected) BurstColors.Primary else BurstColors.SurfaceLow)
-                                            .clickable { isPm = pmFlag }
+                                            .selectable(
+                                                selected = selected,
+                                                role = Role.RadioButton,
+                                                onClick = {
+                                                    if (!selected) {
+                                                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                                        isPm = pmFlag
+                                                    }
+                                                }
+                                            )
                                             .padding(horizontal = 10.dp, vertical = 6.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
@@ -1273,7 +1259,7 @@ private fun TimeDigitBox(
 ) {
     var isFocused by remember { mutableStateOf(false) }
     val borderColor = when {
-        isError -> Color(0xFFBA1A1A)
+        isError -> BurstColors.Error
         isFocused -> BurstColors.Primary
         else -> BurstColors.SubtleHairline
     }
@@ -1338,6 +1324,7 @@ private fun ActiveClusterCard(
     onDelete: () -> Unit
 ) {
     val is24Hour = LocalIs24Hour.current
+    val view = LocalView.current
     val scheduleSummary = remember(cluster.repeatDays, cluster.firstMinute, nowMinuteOfDay) {
         PolarDialMath.formatRepeatSummary(cluster.repeatDays, cluster.firstMinute, nowMinuteOfDay)
     }
@@ -1431,7 +1418,9 @@ private fun ActiveClusterCard(
                             text = subtitleWithLabel,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
-                            color = BurstColors.OnSurfaceVariant
+                            color = BurstColors.OnSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -1505,22 +1494,17 @@ private fun ActiveClusterCard(
                             text = subtitleWithLabel,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
-                            color = BurstColors.OnSurfaceVariant
+                            color = BurstColors.OnSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
             }
 
-            Switch(
+            BurstSwitch(
                 checked = cluster.isEnabled,
-                onCheckedChange = { onToggleCluster() },
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = Color.White,
-                    checkedTrackColor = BurstColors.Primary,
-                    uncheckedThumbColor = Color.White,
-                    uncheckedTrackColor = BurstColors.SurfaceHighest,
-                    uncheckedBorderColor = Color.Transparent
-                )
+                onCheckedChange = { onToggleCluster() }
             )
         }
 
@@ -1623,22 +1607,30 @@ private fun ActiveClusterCard(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         val days = listOf(
-                            2 to "M",
-                            3 to "T",
-                            4 to "W",
-                            5 to "T",
-                            6 to "F",
-                            7 to "S",
-                            1 to "S"
+                            Triple(2, "M", "Monday"),
+                            Triple(3, "T", "Tuesday"),
+                            Triple(4, "W", "Wednesday"),
+                            Triple(5, "T", "Thursday"),
+                            Triple(6, "F", "Friday"),
+                            Triple(7, "S", "Saturday"),
+                            Triple(1, "S", "Sunday")
                         )
-                        days.forEach { (calDay, letter) ->
+                        days.forEach { (calDay, letter, fullName) ->
                             val selected = calDay in cluster.repeatDays
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(48.dp)
                                     .clip(CircleShape)
-                                    .clickable { onToggleRepeatDay(calDay) },
+                                    .semantics { contentDescription = fullName }
+                                    .toggleable(
+                                        value = selected,
+                                        role = Role.Checkbox,
+                                        onValueChange = {
+                                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                            onToggleRepeatDay(calDay)
+                                        }
+                                    ),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Box(
@@ -1672,7 +1664,14 @@ private fun ActiveClusterCard(
                         modifier = Modifier
                             .clip(CircleShape)
                             .background(if (cluster.autoCancelRemaining) BurstColors.EmeraldTint else BurstColors.SurfaceLow)
-                            .clickable(onClick = onToggleCascade)
+                            .toggleable(
+                                value = cluster.autoCancelRemaining,
+                                role = Role.Checkbox,
+                                onValueChange = {
+                                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                    onToggleCascade()
+                                }
+                            )
                             .padding(horizontal = 11.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp)
@@ -1741,13 +1740,13 @@ private fun ActiveClusterCard(
                                 modifier = Modifier
                                     .size(32.dp)
                                     .clip(CircleShape)
-                                    .background(Color(0x14BA1A1A)),
+                                    .background(BurstColors.ErrorContainer),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.DeleteOutline,
                                     contentDescription = "Delete alarm",
-                                    tint = Color(0xFFBA1A1A),
+                                    tint = BurstColors.Error,
                                     modifier = Modifier.size(16.dp)
                                 )
                             }
@@ -1846,13 +1845,13 @@ private fun ArchivedClusterRow(
                     modifier = Modifier
                         .size(32.dp)
                         .clip(CircleShape)
-                        .background(Color(0x14BA1A1A)),
+                        .background(BurstColors.ErrorContainer),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.DeleteOutline,
                         contentDescription = "Delete archived alarm",
-                        tint = Color(0xFFBA1A1A),
+                        tint = BurstColors.Error,
                         modifier = Modifier.size(16.dp)
                     )
                 }

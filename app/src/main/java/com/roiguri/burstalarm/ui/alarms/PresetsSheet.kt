@@ -1,9 +1,12 @@
 package com.roiguri.burstalarm.ui.alarms
 
+import android.view.HapticFeedbackConstants
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -57,6 +60,9 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -70,6 +76,11 @@ import androidx.compose.ui.unit.sp
 import com.roiguri.burstalarm.model.BurstPreset
 import com.roiguri.burstalarm.model.DialState
 import com.roiguri.burstalarm.ui.AdaptiveWideModalDialog
+import com.roiguri.burstalarm.ui.designsystem.BurstConfirmDialog
+import com.roiguri.burstalarm.ui.designsystem.BurstModalBottomSheet
+import com.roiguri.burstalarm.ui.designsystem.BurstSheetHeader
+import com.roiguri.burstalarm.ui.designsystem.BurstTokens
+import com.roiguri.burstalarm.ui.designsystem.rememberAntiBounceSheetNestedScroll
 import com.roiguri.burstalarm.ui.rememberUseLandscapeModalLayout
 import com.roiguri.burstalarm.ui.theme.BurstColors
 import com.roiguri.burstalarm.ui.theme.LocalIs24Hour
@@ -84,7 +95,6 @@ fun PresetsSheet(
     onUpdateSlot: (Int, BurstPreset?) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val is24Hour = LocalIs24Hour.current
     var expandedSlot by rememberSaveable(initialExpandedSlot) { mutableIntStateOf(initialExpandedSlot) }
     var pendingClearSlotIdx by rememberSaveable { mutableStateOf<Int?>(null) }
@@ -139,50 +149,12 @@ fun PresetsSheet(
             maxDialogWidth = 720.dp
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 18.dp, vertical = 11.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Text(
-                            text = "Edit Presets",
-                            fontSize = 18.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            letterSpacing = (-0.3).sp,
-                            color = BurstColors.OnSurface
-                        )
-                        Text(
-                            text = "Pinned stay locked · Unpinned auto-fill",
-                            fontSize = 11.5.sp,
-                            color = BurstColors.OnSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(BurstColors.SurfaceHigh)
-                            .clickable(onClick = onDismiss)
-                            .padding(horizontal = 14.dp, vertical = 7.dp)
-                    ) {
-                        Text(
-                            text = "Done",
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = BurstColors.OnSurface
-                        )
-                    }
-                }
-
-                HorizontalDivider(color = BurstColors.SubtleHairline)
+                BurstSheetHeader(
+                    title = "Edit Presets",
+                    subtitle = "Pinned stay locked · Unpinned auto-fill",
+                    compact = true,
+                    onDone = onDismiss
+                )
 
                 // Master-Detail 2-Column Presets Editor
                 Row(
@@ -360,70 +332,33 @@ fun PresetsSheet(
             }
         }
     } else {
-        ModalBottomSheet(
-            onDismissRequest = onDismiss,
-            sheetState = sheetState,
-            containerColor = BurstColors.Surface,
-            shape = RoundedCornerShape(topStart = 36.dp, topEnd = 36.dp)
+        val antiBounceNestedScroll = rememberAntiBounceSheetNestedScroll()
+        BurstModalBottomSheet(
+            onDismissRequest = onDismiss
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
-                    .padding(horizontal = 20.dp)
             ) {
-                // Header
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 14.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(end = 12.dp)
-                    ) {
-                        Text(
-                            text = "Edit Presets",
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            letterSpacing = (-0.4).sp,
-                            color = BurstColors.OnSurface
-                        )
-                        Text(
-                            text = "Pinned stay locked · Unpinned auto-fill",
-                            fontSize = 11.5.sp,
-                            color = BurstColors.OnSurfaceVariant
-                        )
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(BurstColors.SurfaceHigh)
-                            .clickable(onClick = onDismiss)
-                            .padding(horizontal = 18.dp, vertical = 8.dp)
-                    ) {
-                        Text(
-                            text = "Done",
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            softWrap = false,
-                            color = BurstColors.OnSurface
-                        )
-                    }
-                }
-
-                HorizontalDivider(color = BurstColors.SurfaceLow)
-                Spacer(modifier = Modifier.height(14.dp))
+                BurstSheetHeader(
+                    title = "Edit Presets",
+                    subtitle = "Pinned stay locked · Unpinned auto-fill",
+                    compact = false,
+                    onDone = onDismiss
+                )
 
                 LazyColumn(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
-                    contentPadding = PaddingValues(bottom = 32.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    contentPadding = PaddingValues(
+                        start = BurstTokens.SheetPaddingHorizontal,
+                        end = BurstTokens.SheetPaddingHorizontal,
+                        top = 14.dp,
+                        bottom = 32.dp
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .nestedScroll(antiBounceNestedScroll)
                 ) {
                     itemsIndexed(slots) { idx, preset ->
                         val isExpanded = expandedSlot == idx
@@ -449,45 +384,16 @@ fun PresetsSheet(
     val clearPreset = clearIdx?.let { slots.getOrNull(it) }
     if (clearIdx != null && clearPreset != null) {
         val presetTitle = clearPreset.label.ifBlank { PolarDialMath.formatTime(clearPreset.startTimeMinutes, is24Hour) }
-        AlertDialog(
-            onDismissRequest = { pendingClearSlotIdx = null },
-            containerColor = BurstColors.Surface,
-            shape = RoundedCornerShape(28.dp),
-            title = {
-                Text(
-                    text = "Clear pinned preset?",
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = BurstColors.OnSurface
-                )
+        BurstConfirmDialog(
+            title = "Clear pinned preset?",
+            message = "Remove '$presetTitle' (${PolarDialMath.formatTime(clearPreset.startTimeMinutes, is24Hour)}) from Slot ${clearIdx + 1}?",
+            confirmLabel = "Clear",
+            destructive = true,
+            onConfirm = {
+                onUpdateSlot(clearIdx, null)
+                pendingClearSlotIdx = null
             },
-            text = {
-                Text(
-                    text = "Remove '$presetTitle' (${PolarDialMath.formatTime(clearPreset.startTimeMinutes, is24Hour)}) from Slot ${clearIdx + 1}?",
-                    fontSize = 14.sp,
-                    color = BurstColors.OnSurfaceVariant
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        onUpdateSlot(clearIdx, null)
-                        pendingClearSlotIdx = null
-                    },
-                    shape = CircleShape,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFFBA1A1A),
-                        contentColor = Color.White
-                    )
-                ) {
-                    Text("Clear", fontWeight = FontWeight.SemiBold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingClearSlotIdx = null }) {
-                    Text("Cancel", color = BurstColors.OnSurfaceVariant)
-                }
-            }
+            onDismiss = { pendingClearSlotIdx = null }
         )
     }
     val overwriteIdx = pendingOverwriteSlotIdx
@@ -495,55 +401,26 @@ fun PresetsSheet(
     if (overwriteIdx != null && overwritePreset != null) {
         val presetTitle = overwritePreset.label.ifBlank { PolarDialMath.formatTime(overwritePreset.startTimeMinutes, is24Hour) }
         val newTimeStr = PolarDialMath.formatTime(currentDialAlarms.first(), is24Hour)
-        AlertDialog(
-            onDismissRequest = { pendingOverwriteSlotIdx = null },
-            containerColor = BurstColors.Surface,
-            shape = RoundedCornerShape(28.dp),
-            title = {
-                Text(
-                    text = "Overwrite pinned preset?",
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = BurstColors.OnSurface
-                )
-            },
-            text = {
-                Text(
-                    text = "Replace '$presetTitle' in Slot ${overwriteIdx + 1} with $newTimeStr (${currentDialAlarms.size}×${currentDialState.intervalMin}m)?",
-                    fontSize = 14.sp,
-                    color = BurstColors.OnSurfaceVariant
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        onUpdateSlot(
-                            overwriteIdx,
-                            BurstPreset(
-                                startTimeMinutes = currentDialAlarms.first(),
-                                count = currentDialAlarms.size.coerceAtMost(maxBurstAlarms),
-                                intervalMinutes = currentDialState.intervalMin,
-                                isPinned = true,
-                                label = overwritePreset.label
-                            )
-                        )
-                        expandedSlot = overwriteIdx
-                        pendingOverwriteSlotIdx = null
-                    },
-                    shape = CircleShape,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = BurstColors.Primary,
-                        contentColor = Color.White
+        BurstConfirmDialog(
+            title = "Overwrite pinned preset?",
+            message = "Replace '$presetTitle' in Slot ${overwriteIdx + 1} with $newTimeStr (${currentDialAlarms.size}×${currentDialState.intervalMin}m)?",
+            confirmLabel = "Overwrite",
+            destructive = false,
+            onConfirm = {
+                onUpdateSlot(
+                    overwriteIdx,
+                    BurstPreset(
+                        startTimeMinutes = currentDialAlarms.first(),
+                        count = currentDialAlarms.size.coerceAtMost(maxBurstAlarms),
+                        intervalMinutes = currentDialState.intervalMin,
+                        isPinned = true,
+                        label = overwritePreset.label
                     )
-                ) {
-                    Text("Overwrite", fontWeight = FontWeight.SemiBold)
-                }
+                )
+                expandedSlot = overwriteIdx
+                pendingOverwriteSlotIdx = null
             },
-            dismissButton = {
-                TextButton(onClick = { pendingOverwriteSlotIdx = null }) {
-                    Text("Cancel", color = BurstColors.OnSurfaceVariant)
-                }
-            }
+            onDismiss = { pendingOverwriteSlotIdx = null }
         )
     }
 }
@@ -696,11 +573,21 @@ private fun PresetSlotEditorFields(
     maxBurstAlarms: Int,
     onUpdate: (BurstPreset?) -> Unit
 ) {
-    val presetHour = PolarDialMath.mod1440(preset.startTimeMinutes) / 60
-    val presetMin = PolarDialMath.mod1440(preset.startTimeMinutes) % 60
+    val is24Hour = LocalIs24Hour.current
+    val view = LocalView.current
+    val normMinutes = PolarDialMath.mod1440(preset.startTimeMinutes)
+    val presetHour24 = normMinutes / 60
+    val presetMin = normMinutes % 60
+    val isPm = presetHour24 >= 12
+    val displayHour = if (is24Hour) {
+        presetHour24
+    } else {
+        if (presetHour24 % 12 == 0) 12 else presetHour24 % 12
+    }
+
     var labelText by remember(slotIndex) { mutableStateOf(preset.label) }
     var isLabelFocused by remember(slotIndex) { mutableStateOf(false) }
-    var hourText by remember(slotIndex) { mutableStateOf("%02d".format(presetHour)) }
+    var hourText by remember(slotIndex, is24Hour) { mutableStateOf("%02d".format(displayHour)) }
     var minText by remember(slotIndex) { mutableStateOf("%02d".format(presetMin)) }
     var countText by remember(slotIndex) { mutableStateOf(preset.count.toString()) }
     var isHourFocused by remember(slotIndex) { mutableStateOf(false) }
@@ -712,10 +599,12 @@ private fun PresetSlotEditorFields(
             labelText = preset.label
         }
     }
-    LaunchedEffect(preset.startTimeMinutes, isHourFocused, isMinFocused) {
-        val h = PolarDialMath.mod1440(preset.startTimeMinutes) / 60
-        val m = PolarDialMath.mod1440(preset.startTimeMinutes) % 60
-        if (!isHourFocused && hourText.toIntOrNull() != h) hourText = "%02d".format(h)
+    LaunchedEffect(preset.startTimeMinutes, is24Hour, isHourFocused, isMinFocused) {
+        val n = PolarDialMath.mod1440(preset.startTimeMinutes)
+        val h24 = n / 60
+        val hDisplay = if (is24Hour) h24 else if (h24 % 12 == 0) 12 else h24 % 12
+        val m = n % 60
+        if (!isHourFocused && hourText.toIntOrNull() != hDisplay) hourText = "%02d".format(hDisplay)
         if (!isMinFocused && minText.toIntOrNull() != m) minText = "%02d".format(m)
     }
     LaunchedEffect(preset.count, isCountFocused) {
@@ -753,7 +642,7 @@ private fun PresetSlotEditorFields(
                 .onFocusChanged { isLabelFocused = it.isFocused }
         )
 
-        // Manual Start Time (HH : MM numeric inputs) + quick +/-5m nudges
+        // Manual Start Time (HH : MM numeric inputs + AM/PM in 12h mode) + quick +/-5m nudges
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -767,7 +656,7 @@ private fun PresetSlotEditorFields(
             )
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 CompactNumberBox(
                     value = hourText,
@@ -775,17 +664,28 @@ private fun PresetSlotEditorFields(
                         val digits = raw.filter { it.isDigit() }.take(2)
                         hourText = digits
                         val h = digits.toIntOrNull()
-                        if (h != null && h in 0..23) {
+                        val validHour24 = when {
+                            h == null -> null
+                            is24Hour && h in 0..23 -> h
+                            !is24Hour && h in 1..12 -> when {
+                                h == 12 && !isPm -> 0
+                                h == 12 && isPm -> 12
+                                isPm -> h + 12
+                                else -> h
+                            }
+                            else -> null
+                        }
+                        if (validHour24 != null) {
                             onUpdate(
                                 preset.copy(
-                                    startTimeMinutes = h * 60 + presetMin,
+                                    startTimeMinutes = validHour24 * 60 + presetMin,
                                     isPinned = true
                                 )
                             )
                         }
                     },
                     onFocusChange = { isHourFocused = it },
-                    widthDp = 42
+                    widthDp = if (is24Hour) 42 else 38
                 )
                 Text(
                     text = ":",
@@ -802,22 +702,66 @@ private fun PresetSlotEditorFields(
                         if (m != null && m in 0..59) {
                             onUpdate(
                                 preset.copy(
-                                    startTimeMinutes = presetHour * 60 + m,
+                                    startTimeMinutes = presetHour24 * 60 + m,
                                     isPinned = true
                                 )
                             )
                         }
                     },
                     onFocusChange = { isMinFocused = it },
-                    widthDp = 42
+                    widthDp = if (is24Hour) 42 else 38
                 )
-                Spacer(modifier = Modifier.width(4.dp))
+                if (!is24Hour) {
+                    Row(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(BurstColors.SurfaceLow)
+                            .border(0.75.dp, BurstColors.SubtleHairline, CircleShape)
+                            .padding(2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        listOf(false to "AM", true to "PM").forEach { (pmFlag, label) ->
+                            val selected = isPm == pmFlag
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(if (selected) BurstColors.Primary else Color.Transparent)
+                                    .selectable(
+                                        selected = selected,
+                                        role = Role.RadioButton,
+                                        onClick = {
+                                            if (!selected) {
+                                                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                                onUpdate(
+                                                    preset.copy(
+                                                        startTimeMinutes = PolarDialMath.mod1440(preset.startTimeMinutes + 720),
+                                                        isPinned = true
+                                                    )
+                                                )
+                                            }
+                                        }
+                                    )
+                                    .padding(horizontal = 6.dp, vertical = 5.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = label,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (selected) Color.White else BurstColors.OnSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.width(2.dp))
                 listOf(-5, 5).forEach { delta ->
                     Box(
                         modifier = Modifier
                             .clip(CircleShape)
                             .background(BurstColors.SurfaceLow)
-                            .clickable {
+                            .clickable(role = Role.Button) {
+                                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                                 onUpdate(
                                     preset.copy(
                                         startTimeMinutes = PolarDialMath.mod1440(preset.startTimeMinutes + delta),
@@ -825,7 +769,7 @@ private fun PresetSlotEditorFields(
                                     )
                                 )
                             }
-                            .padding(horizontal = 9.dp, vertical = 6.dp)
+                            .padding(horizontal = 8.dp, vertical = 6.dp)
                     ) {
                         Text(
                             text = if (delta > 0) "+5" else "-5",
@@ -862,8 +806,9 @@ private fun PresetSlotEditorFields(
                     modifier = Modifier
                         .size(36.dp)
                         .clip(CircleShape)
-                        .clickable {
+                        .clickable(role = Role.Button) {
                             if (preset.count > 1) {
+                                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                                 onUpdate(preset.copy(count = preset.count - 1, isPinned = true))
                             }
                         },
@@ -896,8 +841,9 @@ private fun PresetSlotEditorFields(
                     modifier = Modifier
                         .size(36.dp)
                         .clip(CircleShape)
-                        .clickable {
+                        .clickable(role = Role.Button) {
                             if (preset.count < maxBurstAlarms) {
+                                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                                 onUpdate(preset.copy(count = preset.count + 1, isPinned = true))
                             }
                         },
@@ -923,9 +869,16 @@ private fun PresetSlotEditorFields(
                         modifier = Modifier
                             .clip(CircleShape)
                             .background(if (active) BurstColors.Primary else BurstColors.SurfaceLow)
-                            .clickable {
-                                onUpdate(preset.copy(intervalMinutes = step, isPinned = true))
-                            }
+                            .selectable(
+                                selected = active,
+                                role = Role.RadioButton,
+                                onClick = {
+                                    if (!active) {
+                                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                        onUpdate(preset.copy(intervalMinutes = step, isPinned = true))
+                                    }
+                                }
+                            )
                             .padding(horizontal = 9.dp, vertical = 5.dp)
                     ) {
                         Text(
@@ -956,7 +909,14 @@ private fun PresetSlotEditorFields(
                         if (preset.isPinned) BurstColors.SecondaryFixed.copy(alpha = 0.6f)
                         else BurstColors.SurfaceLow
                     )
-                    .clickable { onUpdate(preset.copy(isPinned = !preset.isPinned)) }
+                    .toggleable(
+                        value = preset.isPinned,
+                        role = Role.Checkbox,
+                        onValueChange = { nextPinned ->
+                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            onUpdate(preset.copy(isPinned = nextPinned))
+                        }
+                    )
                     .padding(horizontal = 11.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp)

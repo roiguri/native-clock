@@ -38,6 +38,7 @@ Never hardcode hex colors in screens or components. Always consume `BurstColors.
 | **Secondary (Amber)** | `Secondary`, `SecondaryContainer`, `SecondaryFixed`, `DialDayTrack` | `#805600` / `#FFB948` | Daytime track, burst accents, secondary highlights |
 | **Tertiary (Slate)** | `Tertiary`, `TertiaryContainer`, `TertiaryFixed` | `#336273` / `#6BC2DF` | Cool accents, informational highlights |
 | **Emerald (Ready)** | `EmeraldTint`, `EmeraldBorder`, `EmeraldInk`, `EmeraldIcon` | `#059669` / `#34D399` | Positive status ("All set", armed confirmation) |
+| **Error (Destructive)** | `Error`, `OnError`, `ErrorContainer` | `#BA1A1A` / `#FFB4AB` | Destructive confirmation buttons, validation errors, delete icon badges |
 
 ---
 
@@ -86,6 +87,9 @@ Always compose new screens and overlays from `com.roiguri.burstalarm.ui.designsy
 - **`BurstInsetDivider`:** `0.75.dp` `SubtleHairline` divider indented cleanly past the leading icon badge.
 - **`BurstSegmentedControl<T>`:** Pill-shaped segmented selector (`SurfaceLow` track, `Primary` animated selection pill, `Role.RadioButton`, `CLOCK_TICK` haptics).
 - **`BurstSwitch`:** Material 3 `Switch` pre-configured with `BurstColors` (`Primary` checked track, `SurfaceHighest` unchecked track, subtle outline).
+- **`BurstModalBottomSheet` & `BurstSheetDragHandle`:** Canonical portrait bottom sheet using Material 3 `1.5.0`'s `rememberBottomSheetState`, `BurstTokens.SheetTopShape`, clean `36×4dp` drag pill, and `WindowInsets(0)` (content handles `navigationBarsPadding()`).
+- **`BurstConfirmDialog`:** Canonical confirmation `AlertDialog` (`28.dp` radius, `BurstColors.Surface`, filled pill confirm button using `Error`/`OnError` for destructive actions or `Primary`/White otherwise, `CLOCK_TICK` haptics).
+- **`BurstSlideToDismissBar`:** Tall (`80.dp` portrait / `72.dp` landscape) horizontal slide-to-dismiss bar shared across Alarm and Timer ringing screens with progressive ember fill, `80%` threshold, double-trigger lock, and `LongPress` haptics.
 - **`rememberAntiBounceSheetNestedScroll()`:** **Mandatory** on scrollable portrait `ModalBottomSheet` content to prevent Material 3 upward fling/spring oscillation flicker.
 
 ---

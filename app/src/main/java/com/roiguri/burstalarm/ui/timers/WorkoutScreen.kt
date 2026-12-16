@@ -84,6 +84,7 @@ import com.roiguri.burstalarm.model.WorkoutPhaseType
 import com.roiguri.burstalarm.model.WorkoutSoundPack
 import com.roiguri.burstalarm.ui.AdaptiveLayoutMath
 import com.roiguri.burstalarm.ui.BurstWindowLayout
+import com.roiguri.burstalarm.ui.designsystem.BurstConfirmDialog
 import com.roiguri.burstalarm.ui.designsystem.BurstFonts
 import com.roiguri.burstalarm.ui.designsystem.BurstTokens
 import com.roiguri.burstalarm.ui.theme.BurstColors
@@ -450,19 +451,26 @@ private fun HeroRhythmCard(
                     }
                     Box(
                         modifier = Modifier
-                            .size(30.dp)
+                            .size(44.dp)
                             .clip(CircleShape)
-                            .background(BurstColors.SurfaceLow)
-                            .border(0.75.dp, BurstColors.SubtleHairline, CircleShape)
                             .clickable(role = Role.Button, onClick = onOpenSounds),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
-                            contentDescription = "Workout sounds",
-                            tint = BurstColors.Primary,
-                            modifier = Modifier.size(16.dp)
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(32.dp)
+                                .clip(CircleShape)
+                                .background(BurstColors.SurfaceLow)
+                                .border(0.75.dp, BurstColors.SubtleHairline, CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
+                                contentDescription = "Workout sounds",
+                                tint = BurstColors.Primary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -1282,28 +1290,17 @@ private fun WorkoutRunnerContent(
     }
 
     if (showStopConfirm) {
-        AlertDialog(
-            onDismissRequest = { showStopConfirm = false },
-            containerColor = BurstColors.Surface,
-            titleContentColor = BurstColors.OnSurface,
-            textContentColor = BurstColors.OnSurfaceVariant,
-            title = { Text("End workout?", fontWeight = FontWeight.SemiBold) },
-            text = { Text("Your current progress will be stopped and you'll return to the builder.") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showStopConfirm = false
-                        onStop()
-                    }
-                ) {
-                    Text("End Workout", color = BurstColors.Primary, fontWeight = FontWeight.SemiBold)
-                }
+        BurstConfirmDialog(
+            title = "End workout?",
+            message = "Your current progress will be stopped and you'll return to the builder.",
+            confirmLabel = "End Workout",
+            dismissLabel = "Keep Going",
+            destructive = true,
+            onConfirm = {
+                showStopConfirm = false
+                onStop()
             },
-            dismissButton = {
-                TextButton(onClick = { showStopConfirm = false }) {
-                    Text("Keep Going", color = BurstColors.OnSurfaceVariant)
-                }
-            }
+            onDismiss = { showStopConfirm = false }
         )
     }
 }
@@ -1339,34 +1336,48 @@ private fun WorkoutRunnerTopBar(
         ) {
             Box(
                 modifier = Modifier
-                    .size(36.dp)
+                    .size(44.dp)
                     .clip(CircleShape)
-                    .background(if (keepAwake) BurstColors.SecondaryFixed else BurstColors.SurfaceLow)
                     .clickable(role = Role.Switch, onClick = onToggleAwake),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.WbSunny,
-                    contentDescription = if (keepAwake) "Keep screen awake enabled" else "Keep screen awake disabled",
-                    tint = if (keepAwake) BurstColors.Secondary else BurstColors.OnSurfaceVariant,
-                    modifier = Modifier.size(18.dp)
-                )
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(if (keepAwake) BurstColors.SecondaryFixed else BurstColors.SurfaceLow),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.WbSunny,
+                        contentDescription = if (keepAwake) "Keep screen awake enabled" else "Keep screen awake disabled",
+                        tint = if (keepAwake) BurstColors.Secondary else BurstColors.OnSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
             }
 
             Box(
                 modifier = Modifier
-                    .size(36.dp)
+                    .size(44.dp)
                     .clip(CircleShape)
-                    .background(BurstColors.SurfaceLow)
                     .clickable(role = Role.Button, onClick = onRequestClose),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Close,
-                    contentDescription = "End workout",
-                    tint = BurstColors.OnSurface,
-                    modifier = Modifier.size(18.dp)
-                )
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(BurstColors.SurfaceLow),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "End workout",
+                        tint = BurstColors.OnSurface,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
             }
         }
     }

@@ -70,8 +70,10 @@ import com.roiguri.burstalarm.model.WorkoutConfig
 import com.roiguri.burstalarm.model.WorkoutMath
 import com.roiguri.burstalarm.model.WorkoutSoundPack
 import com.roiguri.burstalarm.ui.AdaptiveWideModalDialog
+import com.roiguri.burstalarm.ui.designsystem.BurstConfirmDialog
 import com.roiguri.burstalarm.ui.designsystem.BurstFonts
 import com.roiguri.burstalarm.ui.designsystem.BurstIconBadge
+import com.roiguri.burstalarm.ui.designsystem.BurstModalBottomSheet
 import com.roiguri.burstalarm.ui.designsystem.BurstSectionCard
 import com.roiguri.burstalarm.ui.designsystem.BurstSheetHeader
 import com.roiguri.burstalarm.ui.designsystem.BurstSwitch
@@ -418,13 +420,9 @@ fun WorkoutDirectEditDialog(
             }
         }
     } else {
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         val antiBounce = rememberAntiBounceSheetNestedScroll()
-        ModalBottomSheet(
-            onDismissRequest = onDismiss,
-            sheetState = sheetState,
-            containerColor = BurstColors.Surface,
-            shape = BurstTokens.SheetTopShape
+        BurstModalBottomSheet(
+            onDismissRequest = onDismiss
         ) {
             Column(
                 modifier = Modifier
@@ -616,13 +614,9 @@ fun WorkoutExercisesSheet(
             }
         }
     } else {
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         val antiBounceNestedScroll = rememberAntiBounceSheetNestedScroll()
-        ModalBottomSheet(
-            onDismissRequest = commitAndClose,
-            sheetState = sheetState,
-            containerColor = BurstColors.Surface,
-            shape = BurstTokens.SheetTopShape
+        BurstModalBottomSheet(
+            onDismissRequest = commitAndClose
         ) {
             Column(
                 modifier = Modifier
@@ -658,34 +652,88 @@ fun SaveWorkoutTemplateDialog(
     onConfirm: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val useLandscapeModal = rememberUseLandscapeModalLayout()
     var name by remember(initialName) { mutableStateOf(if (initialName == "Custom") "" else initialName) }
+
+    @Composable
+    fun NameField() {
+        OutlinedTextField(
+            value = name,
+            onValueChange = { if (it.length <= 24) name = it },
+            placeholder = { Text("e.g. Core Circuit, Upper HIIT") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = BurstColors.Primary,
+                unfocusedBorderColor = BurstColors.SubtleHairline,
+                focusedTextColor = BurstColors.OnSurface,
+                unfocusedTextColor = BurstColors.OnSurface
+            )
+        )
+    }
+
+    if (useLandscapeModal) {
+        AdaptiveWideModalDialog(
+            onDismissRequest = onDismiss,
+            maxDialogWidth = 480.dp
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "Save Workout Template",
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 18.sp,
+                    color = BurstColors.OnSurface
+                )
+                NameField()
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(onClick = onDismiss) {
+                        Text("Cancel", color = BurstColors.OnSurfaceVariant)
+                    }
+                    Button(
+                        onClick = { onConfirm(name.trim().ifBlank { "Custom" }) },
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = BurstColors.Primary,
+                            contentColor = Color.White
+                        )
+                    ) {
+                        Text("Save", fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+        return
+    }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = BurstColors.Surface,
+        shape = RoundedCornerShape(28.dp),
         titleContentColor = BurstColors.OnSurface,
         textContentColor = BurstColors.OnSurfaceVariant,
         title = { Text("Save Workout Template", fontWeight = FontWeight.SemiBold, fontSize = 18.sp) },
-        text = {
-            OutlinedTextField(
-                value = name,
-                onValueChange = { if (it.length <= 24) name = it },
-                placeholder = { Text("e.g. Core Circuit, Upper HIIT") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = BurstColors.Primary,
-                    unfocusedBorderColor = BurstColors.SubtleHairline,
-                    focusedTextColor = BurstColors.OnSurface,
-                    unfocusedTextColor = BurstColors.OnSurface
-                )
-            )
-        },
+        text = { NameField() },
         confirmButton = {
-            TextButton(
-                onClick = { onConfirm(name.trim().ifBlank { "Custom" }) }
+            Button(
+                onClick = { onConfirm(name.trim().ifBlank { "Custom" }) },
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = BurstColors.Primary,
+                    contentColor = Color.White
+                )
             ) {
-                Text("Save", color = BurstColors.Primary, fontWeight = FontWeight.SemiBold)
+                Text("Save", fontWeight = FontWeight.SemiBold)
             }
         },
         dismissButton = {
@@ -708,6 +756,7 @@ fun WorkoutTemplatesSheet(
     onDismiss: () -> Unit
 ) {
     val useLandscapeModal = rememberUseLandscapeModalLayout()
+    var pendingDeleteTemplate by remember { mutableStateOf<WorkoutConfig?>(null) }
 
     @Composable
     fun ListBody(compact: Boolean, modifier: Modifier = Modifier) {
@@ -754,21 +803,28 @@ fun WorkoutTemplatesSheet(
                         )
                     }
                     if (templates.size > 1) {
-                        Spacer(modifier = Modifier.width(8.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
                         Box(
                             modifier = Modifier
-                                .size(36.dp)
+                                .size(48.dp)
                                 .clip(CircleShape)
-                                .background(BurstColors.SurfaceLow)
-                                .clickable(role = Role.Button) { onDeleteTemplate(template.id) },
+                                .clickable(role = Role.Button) { pendingDeleteTemplate = template },
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.DeleteOutline,
-                                contentDescription = "Delete ${template.name}",
-                                tint = BurstColors.OnSurfaceVariant,
-                                modifier = Modifier.size(18.dp)
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(BurstColors.ErrorContainer),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.DeleteOutline,
+                                    contentDescription = "Delete ${template.name}",
+                                    tint = BurstColors.Error,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -789,13 +845,9 @@ fun WorkoutTemplatesSheet(
             }
         }
     } else {
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         val antiBounceNestedScroll = rememberAntiBounceSheetNestedScroll()
-        ModalBottomSheet(
-            onDismissRequest = onDismiss,
-            sheetState = sheetState,
-            containerColor = BurstColors.Surface,
-            shape = BurstTokens.SheetTopShape
+        BurstModalBottomSheet(
+            onDismissRequest = onDismiss
         ) {
             Column(
                 modifier = Modifier
@@ -819,6 +871,21 @@ fun WorkoutTemplatesSheet(
                 )
             }
         }
+    }
+
+    val deleteTarget = pendingDeleteTemplate
+    if (deleteTarget != null) {
+        BurstConfirmDialog(
+            title = "Delete template?",
+            message = "Remove '${deleteTarget.name}' from your saved workouts?",
+            confirmLabel = "Delete",
+            destructive = true,
+            onConfirm = {
+                onDeleteTemplate(deleteTarget.id)
+                pendingDeleteTemplate = null
+            },
+            onDismiss = { pendingDeleteTemplate = null }
+        )
     }
 }
 
@@ -951,13 +1018,9 @@ fun WorkoutSoundSheet(
             }
         }
     } else {
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         val antiBounce = rememberAntiBounceSheetNestedScroll()
-        ModalBottomSheet(
-            onDismissRequest = onDismiss,
-            sheetState = sheetState,
-            containerColor = BurstColors.Surface,
-            shape = BurstTokens.SheetTopShape
+        BurstModalBottomSheet(
+            onDismissRequest = onDismiss
         ) {
             Column(
                 modifier = Modifier

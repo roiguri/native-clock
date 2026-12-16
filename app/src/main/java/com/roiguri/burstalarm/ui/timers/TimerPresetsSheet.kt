@@ -61,6 +61,8 @@ import androidx.compose.ui.unit.sp
 import com.roiguri.burstalarm.model.TimerMath
 import com.roiguri.burstalarm.model.TimerPreset
 import com.roiguri.burstalarm.ui.AdaptiveWideModalDialog
+import com.roiguri.burstalarm.ui.designsystem.BurstConfirmDialog
+import com.roiguri.burstalarm.ui.designsystem.BurstModalBottomSheet
 import com.roiguri.burstalarm.ui.designsystem.BurstSheetHeader
 import com.roiguri.burstalarm.ui.designsystem.BurstTokens
 import com.roiguri.burstalarm.ui.designsystem.rememberAntiBounceSheetNestedScroll
@@ -77,6 +79,7 @@ fun TimerPresetsSheet(
 ) {
     val useLandscapeModal = rememberUseLandscapeModalLayout()
     var selectedSlot by rememberSaveable { mutableIntStateOf(0) }
+    var pendingClearSlot by rememberSaveable { mutableStateOf<Int?>(null) }
 
     val safeSlot = selectedSlot.coerceIn(0, (slots.size - 1).coerceAtLeast(0))
 
@@ -120,20 +123,16 @@ fun TimerPresetsSheet(
                             recentLabels = recentLabels,
                             compact = true,
                             onSave = { onUpdateSlot(safeSlot, it) },
-                            onClear = { onUpdateSlot(safeSlot, null) }
+                            onClear = { pendingClearSlot = safeSlot }
                         )
                     }
                 }
             }
         }
     } else {
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         val antiBounceNestedScroll = rememberAntiBounceSheetNestedScroll()
-        ModalBottomSheet(
-            onDismissRequest = onDismiss,
-            sheetState = sheetState,
-            containerColor = BurstColors.Surface,
-            shape = BurstTokens.SheetTopShape
+        BurstModalBottomSheet(
+            onDismissRequest = onDismiss
         ) {
             Column(
                 modifier = Modifier
@@ -199,11 +198,29 @@ fun TimerPresetsSheet(
                         recentLabels = recentLabels,
                         compact = false,
                         onSave = { onUpdateSlot(safeSlot, it) },
-                        onClear = { onUpdateSlot(safeSlot, null) }
+                        onClear = { pendingClearSlot = safeSlot }
                     )
                 }
             }
         }
+    }
+
+    val clearIdx = pendingClearSlot
+    val clearPreset = clearIdx?.let { slots.getOrNull(it) }
+    if (clearIdx != null && clearPreset != null) {
+        val durationLabel = TimerMath.formatPresetDuration(clearPreset.durationSeconds)
+        val desc = if (clearPreset.label.isNotBlank()) "'${clearPreset.label}' ($durationLabel)" else durationLabel
+        BurstConfirmDialog(
+            title = "Clear timer preset?",
+            message = "Remove $desc from Slot ${clearIdx + 1}?",
+            confirmLabel = "Clear",
+            destructive = true,
+            onConfirm = {
+                onUpdateSlot(clearIdx, null)
+                pendingClearSlot = null
+            },
+            onDismiss = { pendingClearSlot = null }
+        )
     }
 }
 
@@ -305,18 +322,25 @@ private fun TimerPresetEditorCard(
             if (preset != null) {
                 Box(
                     modifier = Modifier
-                        .size(28.dp)
+                        .size(48.dp)
                         .clip(CircleShape)
-                        .background(BurstColors.SurfaceLow)
                         .clickable(role = Role.Button, onClick = onClear),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.DeleteOutline,
-                        contentDescription = "Clear slot",
-                        tint = BurstColors.OnSurfaceVariant,
-                        modifier = Modifier.size(16.dp)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .background(BurstColors.ErrorContainer),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteOutline,
+                            contentDescription = "Clear slot",
+                            tint = BurstColors.Error,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
                 }
             }
         }

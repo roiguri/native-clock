@@ -94,6 +94,7 @@ import com.roiguri.burstalarm.ui.alarms.BurstsSheet
 import com.roiguri.burstalarm.ui.alarms.PolarDialMath
 import com.roiguri.burstalarm.ui.alarms.PresetsSheet
 import com.roiguri.burstalarm.ui.alarms.SettingsScreen
+import com.roiguri.burstalarm.ui.designsystem.BurstModalBottomSheet
 import com.roiguri.burstalarm.ui.designsystem.BurstTokens
 import com.roiguri.burstalarm.ui.designsystem.rememberAntiBounceSheetNestedScroll
 import com.roiguri.burstalarm.ui.navigation.BurstBottomNavigationBar
@@ -1073,13 +1074,9 @@ private fun OverlapConflictSheet(
         return
     }
 
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val antiBounceNestedScroll = rememberAntiBounceSheetNestedScroll()
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = BurstColors.Surface,
-        shape = BurstTokens.SheetTopShape
+    BurstModalBottomSheet(
+        onDismissRequest = onDismiss
     ) {
         Column(
             modifier = Modifier
@@ -1392,13 +1389,9 @@ private fun LowAlarmVolumeSheet(
         return
     }
 
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val antiBounceNestedScroll = rememberAntiBounceSheetNestedScroll()
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = BurstColors.Surface,
-        shape = BurstTokens.SheetTopShape
+    BurstModalBottomSheet(
+        onDismissRequest = onDismiss
     ) {
         Column(
             modifier = Modifier

@@ -2,45 +2,83 @@ package com.roiguri.burstalarm.ui.designsystem
 
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetState
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.roiguri.burstalarm.ui.theme.BurstColors
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 /**
  * Prevents Material 3 ModalBottomSheet from entering an upward fling/spring oscillation
@@ -62,6 +100,55 @@ fun rememberAntiBounceSheetNestedScroll(): NestedScrollConnection = remember {
             return if (available.y < 0f) Velocity(0f, available.y) else Velocity.Zero
         }
     }
+}
+
+/**
+ * Clean, minimal drag handle pill for Horological Expressive modal sheets,
+ * avoiding Material 3's default active/pressed state-layer box artifact.
+ */
+@Composable
+fun BurstSheetDragHandle(modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(top = 12.dp, bottom = 10.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .size(width = 36.dp, height = 4.dp)
+                .clip(CircleShape)
+                .background(BurstColors.Outline.copy(alpha = 0.35f))
+        )
+    }
+}
+
+/**
+ * Canonical portrait modal bottom sheet for Burst Alarm using Material 3 1.5's
+ * [rememberBottomSheetState], [BurstTokens.SheetTopShape], [BurstSheetDragHandle],
+ * and zero double-insets (content handles `navigationBarsPadding()`).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun BurstModalBottomSheet(
+    onDismissRequest: () -> Unit,
+    modifier: Modifier = Modifier,
+    sheetState: SheetState = rememberBottomSheetState(
+        initialValue = SheetValue.Hidden,
+        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)
+    ),
+    content: @Composable ColumnScope.() -> Unit
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismissRequest,
+        modifier = modifier,
+        sheetState = sheetState,
+        containerColor = BurstColors.Surface,
+        shape = BurstTokens.SheetTopShape,
+        dragHandle = { BurstSheetDragHandle() },
+        contentWindowInsets = { WindowInsets(0) },
+        content = content
+    )
 }
 
 /**
@@ -298,7 +385,8 @@ fun <T> BurstSegmentedControl(
                     .weight(1f)
                     .clip(CircleShape)
                     .background(bgColor)
-                    .clickable(
+                    .selectable(
+                        selected = isSelected,
                         role = Role.RadioButton,
                         onClick = {
                             if (!isSelected) {
@@ -350,4 +438,185 @@ fun BurstSwitch(
             uncheckedBorderColor = BurstColors.Outline.copy(alpha = 0.25f)
         )
     )
+}
+
+/**
+ * Canonical confirmation dialog for destructive and high-stakes actions.
+ * Uses [BurstColors.Error] / [BurstColors.OnError] when [destructive] is true,
+ * or [BurstColors.Primary] / White otherwise, with tactile clock-tick haptics on confirm.
+ */
+@Composable
+fun BurstConfirmDialog(
+    title: String,
+    message: String,
+    confirmLabel: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+    dismissLabel: String = "Cancel",
+    destructive: Boolean = true
+) {
+    val view = LocalView.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = BurstColors.Surface,
+        shape = RoundedCornerShape(28.dp),
+        title = {
+            Text(
+                text = title,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = BurstColors.OnSurface
+            )
+        },
+        text = {
+            Text(
+                text = message,
+                fontSize = 14.sp,
+                color = BurstColors.OnSurfaceVariant
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    onConfirm()
+                },
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (destructive) BurstColors.Error else BurstColors.Primary,
+                    contentColor = if (destructive) BurstColors.OnError else Color.White
+                )
+            ) {
+                Text(confirmLabel, fontWeight = FontWeight.SemiBold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(dismissLabel, color = BurstColors.OnSurfaceVariant)
+            }
+        }
+    )
+}
+
+/**
+ * Deliberate, tall horizontal Slide-to-Dismiss control shared across Alarm and Timer
+ * ringing screens for consistent muscle memory, progressive ember fill, double-trigger
+ * protection, and generous touch ergonomics.
+ */
+@Composable
+fun BurstSlideToDismissBar(
+    label: String,
+    icon: ImageVector,
+    onDismissed: () -> Unit,
+    modifier: Modifier = Modifier,
+    iconContentDescription: String = label,
+    trackHeight: Dp = 80.dp
+) {
+    val haptics = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+
+    val horizontalPad = 6.dp
+    val thumbSize = trackHeight - horizontalPad * 2
+
+    val dragOffsetPx = remember { Animatable(0f) }
+    var triggered by remember { mutableStateOf(false) }
+
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(trackHeight)
+            .shadow(4.dp, CircleShape, ambientColor = BurstColors.Primary.copy(alpha = 0.14f))
+            .clip(CircleShape)
+            .background(BurstColors.SurfaceContainer)
+            .border(1.5.dp, BurstColors.Primary.copy(alpha = 0.30f), CircleShape)
+            .padding(horizontalPad),
+        contentAlignment = Alignment.CenterStart
+    ) {
+        val maxSlidePx = with(density) { (maxWidth - thumbSize).toPx().coerceAtLeast(1f) }
+        val progress = (dragOffsetPx.value / maxSlidePx).coerceIn(0f, 1f)
+
+        // Directional ember trail filling from the start edge behind the thumb
+        val trailWidth = thumbSize + with(density) { dragOffsetPx.value.toDp() }
+        Box(
+            modifier = Modifier
+                .width(trailWidth)
+                .fillMaxHeight()
+                .clip(CircleShape)
+                .background(BurstColors.Primary.copy(alpha = 0.18f + progress * 0.24f))
+        )
+
+        // Centered instructional label + chevron (fades out as user slides)
+        Row(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .alpha((1f - progress * 1.4f).coerceIn(0f, 1f)),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Spacer(modifier = Modifier.width(thumbSize * 0.52f))
+            Text(
+                text = label,
+                fontSize = if (trackHeight < 76.dp) 15.5.sp else 16.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = BurstColors.OnSurface,
+                maxLines = 1,
+                softWrap = false
+            )
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = null,
+                tint = BurstColors.Primary,
+                modifier = Modifier.size(22.dp)
+            )
+        }
+
+        // Draggable Ember Thumb
+        Box(
+            modifier = Modifier
+                .offset { IntOffset(dragOffsetPx.value.roundToInt(), 0) }
+                .size(thumbSize)
+                .shadow(4.dp, CircleShape, ambientColor = BurstColors.Primary.copy(alpha = 0.22f))
+                .clip(CircleShape)
+                .background(BurstColors.Primary)
+                .draggable(
+                    orientation = Orientation.Horizontal,
+                    enabled = !triggered,
+                    state = rememberDraggableState { delta ->
+                        scope.launch {
+                            val next = (dragOffsetPx.value + delta).coerceIn(0f, maxSlidePx)
+                            dragOffsetPx.snapTo(next)
+                        }
+                    },
+                    onDragStopped = {
+                        if (dragOffsetPx.value >= maxSlidePx * 0.80f) {
+                            triggered = true
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            scope.launch {
+                                dragOffsetPx.animateTo(maxSlidePx, tween(120))
+                                onDismissed()
+                            }
+                        } else {
+                            scope.launch {
+                                dragOffsetPx.animateTo(
+                                    0f,
+                                    spring(
+                                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                                        stiffness = Spring.StiffnessMedium
+                                    )
+                                )
+                            }
+                        }
+                    }
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = iconContentDescription,
+                tint = Color.White,
+                modifier = Modifier.size(if (trackHeight < 76.dp) 25.dp else 28.dp)
+            )
+        }
+    }
 }
