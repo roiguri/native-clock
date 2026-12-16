@@ -48,7 +48,8 @@ class AlarmRepository(
         intervalMinutes: Int,
         minutes: List<Int>,
         enabledFlags: List<Boolean> = emptyList(),
-        label: String = ""
+        label: String = "",
+        repeatDays: Set<Int> = emptySet()
     ): Long {
         val id = dao.insertClusterWithInstances(
             cluster = AlarmClusterEntity(
@@ -56,7 +57,8 @@ class AlarmRepository(
                 intervalMinutes = intervalMinutes,
                 isEnabled = true,
                 autoCancelRemaining = false,
-                label = label
+                repeatDaysMask = RepeatDaysMask.toMask(repeatDays),
+                label = label.trim()
             ),
             minutes = minutes,
             enabledFlags = enabledFlags
@@ -70,7 +72,8 @@ class AlarmRepository(
         startTimeMinutes: Int,
         intervalMinutes: Int,
         minutes: List<Int>,
-        label: String = ""
+        label: String = "",
+        repeatDays: Set<Int> = emptySet()
     ): Long {
         for (oldId in replaceIds) {
             dao.getClusterById(oldId)?.toDomain()?.let { scheduler.cancelCluster(it) }
@@ -82,7 +85,8 @@ class AlarmRepository(
                 intervalMinutes = intervalMinutes,
                 isEnabled = true,
                 autoCancelRemaining = false,
-                label = label
+                repeatDaysMask = RepeatDaysMask.toMask(repeatDays),
+                label = label.trim()
             ),
             minutes = minutes
         )
@@ -110,6 +114,10 @@ class AlarmRepository(
         dao.getClusterById(clusterId)?.toDomain()?.let { scheduler.scheduleCluster(it) }
     }
 
+    suspend fun setClusterLabel(clusterId: Long, label: String) {
+        dao.setClusterLabel(clusterId, label.trim())
+    }
+
     suspend fun setAutoCancel(clusterId: Long, autoCancel: Boolean) {
         dao.setAutoCancel(clusterId, autoCancel)
     }
@@ -130,7 +138,9 @@ class AlarmRepository(
         intervalMinutes: Int,
         minutes: List<Int>,
         enabledFlags: List<Boolean> = emptyList(),
-        deleteOtherIds: List<Long> = emptyList()
+        deleteOtherIds: List<Long> = emptyList(),
+        repeatDays: Set<Int>? = null,
+        label: String? = null
     ) {
         dao.getClusterById(clusterId)?.toDomain()?.let { scheduler.cancelCluster(it) }
         for (otherId in deleteOtherIds) {
@@ -149,6 +159,12 @@ class AlarmRepository(
             minutes = minutes,
             enabledFlags = enabledFlags
         )
+        if (repeatDays != null) {
+            dao.setRepeatDaysMask(clusterId, RepeatDaysMask.toMask(repeatDays))
+        }
+        if (label != null) {
+            dao.setClusterLabel(clusterId, label.trim())
+        }
         dao.getClusterById(clusterId)?.toDomain()?.let { scheduler.scheduleCluster(it) }
     }
 

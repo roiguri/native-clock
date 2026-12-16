@@ -67,6 +67,9 @@ interface AlarmDao {
     @Query("UPDATE alarm_clusters SET repeatDaysMask = :mask WHERE id = :clusterId")
     suspend fun setRepeatDaysMask(clusterId: Long, mask: Int)
 
+    @Query("UPDATE alarm_clusters SET label = :label WHERE id = :clusterId")
+    suspend fun setClusterLabel(clusterId: Long, label: String)
+
     @Query("UPDATE alarm_clusters SET autoCancelRemaining = :autoCancel WHERE id = :clusterId")
     suspend fun setAutoCancel(clusterId: Long, autoCancel: Boolean)
 

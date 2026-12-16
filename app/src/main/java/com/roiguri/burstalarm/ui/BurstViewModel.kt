@@ -79,10 +79,11 @@ class BurstViewModel(application: Application) : AndroidViewModel(application) {
         intervalMin: Int,
         minutes: List<Int>,
         enabledFlags: List<Boolean> = emptyList(),
-        label: String = ""
+        label: String = "",
+        repeatDays: Set<Int> = emptySet()
     ) {
         viewModelScope.launch {
-            repository.insertCluster(startMin, intervalMin, minutes, enabledFlags, label)
+            repository.insertCluster(startMin, intervalMin, minutes, enabledFlags, label, repeatDays)
             recordRecentPresetInternal(startMin, minutes.size, intervalMin)
         }
     }
@@ -92,10 +93,11 @@ class BurstViewModel(application: Application) : AndroidViewModel(application) {
         startMin: Int,
         intervalMin: Int,
         minutes: List<Int>,
-        label: String = ""
+        label: String = "",
+        repeatDays: Set<Int> = emptySet()
     ) {
         viewModelScope.launch {
-            repository.replaceClusters(replaceIds, startMin, intervalMin, minutes, label)
+            repository.replaceClusters(replaceIds, startMin, intervalMin, minutes, label, repeatDays)
             recordRecentPresetInternal(startMin, minutes.size, intervalMin)
         }
     }
@@ -130,6 +132,12 @@ class BurstViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun updateClusterLabel(clusterId: Long, label: String) {
+        viewModelScope.launch {
+            repository.setClusterLabel(clusterId, label)
+        }
+    }
+
     fun toggleCascade(cluster: AlarmCluster) {
         viewModelScope.launch {
             repository.setAutoCancel(cluster.id, !cluster.autoCancelRemaining)
@@ -148,7 +156,9 @@ class BurstViewModel(application: Application) : AndroidViewModel(application) {
         intervalMin: Int,
         minutes: List<Int>,
         enabledFlags: List<Boolean> = emptyList(),
-        deleteOtherIds: List<Long> = emptyList()
+        deleteOtherIds: List<Long> = emptyList(),
+        repeatDays: Set<Int>? = null,
+        label: String? = null
     ) {
         viewModelScope.launch {
             repository.updateClusterSchedule(
@@ -157,7 +167,9 @@ class BurstViewModel(application: Application) : AndroidViewModel(application) {
                 intervalMinutes = intervalMin,
                 minutes = minutes,
                 enabledFlags = enabledFlags,
-                deleteOtherIds = deleteOtherIds
+                deleteOtherIds = deleteOtherIds,
+                repeatDays = repeatDays,
+                label = label
             )
             recordRecentPresetInternal(startMin, minutes.size, intervalMin)
         }

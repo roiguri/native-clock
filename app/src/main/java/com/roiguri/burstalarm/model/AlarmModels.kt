@@ -69,5 +69,6 @@ data class DialState(
     val durationMin: Int = 20,    // 07:00 -> 07:20 (5 alarms @ 5m)
     val intervalMin: Int = 5,
     val label: String = "",
+    val repeatDays: Set<Int> = emptySet(),
     val gesture: DialGestureMode = DialGestureMode.IDLE
 )

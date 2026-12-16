@@ -21,16 +21,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AlarmOn
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -38,7 +36,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -53,12 +50,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
@@ -83,10 +82,10 @@ import kotlin.math.sin
 
 /**
  * Horological Expressive Single-Ring 12-Hour Polar Dial:
- * - On the wide matte-recessed ring: drag in 5-minute detents to shift start time (crossing 12 flips AM ↔ PM).
+ * - On the wide matte-recessed ring: tap or drag in 5-minute detents to shift start time
+ *   while preserving any configured burst (crossing 12 flips AM ↔ PM).
  * - Pull outward past the ring: locks start time & sweeps burst clockwise/counter-clockwise with tethered N× handle.
- * - Center Hub: 2-segment AM/PM (or 00–11 / 12–23) toggle, hero time readout (tap for scroll/type picker),
- *   end-time range subtitle, and Set/Update CTA.
+ * - Center Hub: dedicated circular Set / Update CTA with confirmation feedback and preset-staged pulse.
  */
 @Composable
 fun PolarDial(
@@ -95,8 +94,8 @@ fun PolarDial(
     isEditing: Boolean = false,
     armConfirmationText: String? = null,
     armFeedbackIsWarning: Boolean = false,
+    presetPulseKey: Int = 0,
     onStateChange: (DialState) -> Unit,
-    onToggleAmPm: () -> Unit,
     onArmDial: () -> Unit,
     modifier: Modifier = Modifier,
     dialSize: Dp = 356.dp
@@ -122,6 +121,21 @@ fun PolarDial(
     val isPmStart = PolarDialMath.mod1440(alarms.first()) >= 720
     val isRingDrag = dialState.gesture == DialGestureMode.RING_5M
     val isBurstSweep = dialState.gesture == DialGestureMode.BURST_SWEEP
+
+    val hubPulseScale = remember { Animatable(1f) }
+    LaunchedEffect(presetPulseKey) {
+        if (presetPulseKey > 0) {
+            hubPulseScale.snapTo(1f)
+            hubPulseScale.animateTo(1.07f, tween(130))
+            hubPulseScale.animateTo(
+                1f,
+                spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessMedium
+                )
+            )
+        }
+    }
 
     // Expressive damped spring animation when preset/stepper/edit changes start or duration while idle
     val visualStartMin12 = remember {
@@ -283,7 +297,8 @@ fun PolarDial(
                             anchorStartMin = PolarDialMath.mod1440(stateAtDown.startMin)
                             stateAtDown.copy(gesture = DialGestureMode.BURST_SWEEP)
                         } else {
-                            // Grabbing the Start handle preserves the burst; tapping elsewhere on the ring starts fresh (1 alarm)
+                            // Grabbing the Start handle drags smoothly from current start;
+                            // tapping elsewhere on the ring jumps start time while preserving the burst.
                             val startPos = Offset(
                                 cx + cos(minutesTo12hRadians(stateAtDown.startMin)).toFloat() * ringR,
                                 cy + sin(minutesTo12hRadians(stateAtDown.startMin)).toFloat() * ringR
@@ -299,10 +314,8 @@ fun PolarDial(
                                     halfDayOffset + snap12hTo5Min(radiansTo12hMinutes(angle0))
                                 )
                                 anchorStartMin = snappedStart
-                                anchorDurationMin = 0
                                 stateAtDown.copy(
                                     startMin = snappedStart,
-                                    durationMin = 0,
                                     gesture = DialGestureMode.RING_5M
                                 )
                             }
@@ -647,110 +660,87 @@ fun PolarDial(
             }
         }
 
-        // Center Hub: 2-Segment AM/PM (or 00–11 / 12–23) Toggle, Hero Time, Range, & Set CTA
-        Column(
+        // Center Hub: Dedicated Circular Set / Update CTA
+        val noFontPad = remember { PlatformTextStyle(includeFontPadding = false) }
+        val isConfirmedSuccess = armConfirmationText != null && !armFeedbackIsWarning
+        val setBg by animateColorAsState(
+            targetValue = when {
+                armConfirmationText == null -> BurstColors.Primary
+                armFeedbackIsWarning -> BurstColors.SurfaceHigh
+                else -> BurstColors.EmeraldTint
+            },
+            animationSpec = tween(200),
+            label = "hubSetBg"
+        )
+        val setFg by animateColorAsState(
+            targetValue = when {
+                armConfirmationText == null -> BurstColors.OnPrimary
+                armFeedbackIsWarning -> BurstColors.OnSurface
+                else -> BurstColors.EmeraldInk
+            },
+            animationSpec = tween(200),
+            label = "hubSetFg"
+        )
+        val setBorderColor by animateColorAsState(
+            targetValue = if (isConfirmedSuccess) BurstColors.EmeraldBorder else Color.Transparent,
+            animationSpec = tween(200),
+            label = "hubSetBorder"
+        )
+        val setLabel = when {
+            armConfirmationText == null -> if (isEditing) "Update" else "Set"
+            armFeedbackIsWarning -> "Armed"
+            armConfirmationText == "Updated" -> "Updated!"
+            else -> "Set!"
+        }
+        val setSubLabel = if (armConfirmationText == null) {
+            if (alarms.size > 1) "${alarms.size} alarms" else "1 alarm"
+        } else {
+            null
+        }
+        val hubShadowColor = BurstColors.OnSurface.copy(alpha = 0.14f)
+        val ctaShadowColor = BurstColors.Primary.copy(alpha = 0.24f)
+
+        Box(
             modifier = Modifier
                 .size(hubSize)
+                .graphicsLayer {
+                    scaleX = hubPulseScale.value
+                    scaleY = hubPulseScale.value
+                }
                 .shadow(
                     elevation = 10.dp,
                     shape = CircleShape,
-                    ambientColor = Color(0x121A1C1B),
-                    spotColor = Color(0x181A1C1B)
+                    ambientColor = hubShadowColor,
+                    spotColor = hubShadowColor
                 )
                 .clip(CircleShape)
                 .background(BurstColors.SurfaceLowest)
                 .border(1.2.dp, BurstColors.SurfaceHighest, CircleShape)
-                .padding(horizontal = 8.dp, vertical = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
+                .padding(8.dp),
+            contentAlignment = Alignment.Center
         ) {
-            val noFontPad = remember { PlatformTextStyle(includeFontPadding = false) }
-            val firstHalfLabel = if (is24Hour) "00–11" else "AM"
-            val secondHalfLabel = if (is24Hour) "12–23" else "PM"
-
-            // Explicit 2-Segment Half-Day Toggle Pill (both halves always visible)
-            Row(
+            Column(
                 modifier = Modifier
-                    .clip(CircleShape)
-                    .background(BurstColors.SurfaceLow)
-                    .border(1.dp, BurstColors.SubtleHairline, CircleShape)
-                    .padding(2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                listOf(false to firstHalfLabel, true to secondHalfLabel).forEach { (pmFlag, text) ->
-                    val selected = isPmStart == pmFlag
-                    Box(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(if (selected) BurstColors.Primary else Color.Transparent)
-                            .clickable {
-                                if (!selected) {
-                                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                                    onToggleAmPm()
-                                }
-                            }
-                            .padding(horizontal = if (is24Hour) 6.dp else 9.dp, vertical = 3.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = text,
-                            style = TextStyle(
-                                fontFamily = FontFamily.SansSerif,
-                                fontSize = if (is24Hour) 9.sp else 9.5.sp,
-                                lineHeight = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 0.4.sp,
-                                fontFeatureSettings = "tnum",
-                                platformStyle = noFontPad
-                            ),
-                            maxLines = 1,
-                            softWrap = false,
-                            color = if (selected) Color.White else BurstColors.OnSurfaceVariant
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(if (hubSize >= 122.dp) 12.dp else 8.dp))
-
-            // Prominent Set / Update Pill CTA inside Hub
-            val setBg by animateColorAsState(
-                targetValue = when {
-                    armConfirmationText == null -> BurstColors.Primary
-                    armFeedbackIsWarning -> BurstColors.SurfaceHigh
-                    else -> BurstColors.Secondary
-                },
-                animationSpec = tween(200),
-                label = "hubSetBg"
-            )
-            val setFg = if (armConfirmationText != null && armFeedbackIsWarning) {
-                BurstColors.OnSurface
-            } else {
-                Color.White
-            }
-            val setLabel = when {
-                armConfirmationText == null -> {
-                    val verb = if (isEditing) "Update" else "Set"
-                    if (alarms.size > 1) "$verb ${alarms.size}×" else verb
-                }
-                armFeedbackIsWarning -> "Armed"
-                armConfirmationText == "Updated" -> "Updated!"
-                else -> "Set!"
-            }
-
-            Row(
-                modifier = Modifier
-                    .width(if (hubSize >= 122.dp) 102.dp else 90.dp)
-                    .height(if (hubSize >= 122.dp) 36.dp else 33.dp)
+                    .fillMaxSize()
                     .shadow(
-                        elevation = if (armConfirmationText != null && armFeedbackIsWarning) 0.dp else 4.dp,
+                        elevation = if (armConfirmationText == null) 4.dp else 0.dp,
                         shape = CircleShape,
-                        ambientColor = Color(0x28AC2D00)
+                        ambientColor = ctaShadowColor,
+                        spotColor = ctaShadowColor
                     )
                     .clip(CircleShape)
                     .background(setBg)
-                    .clickable {
+                    .then(
+                        if (isConfirmedSuccess) {
+                            Modifier.border(1.5.dp, setBorderColor, CircleShape)
+                        } else {
+                            Modifier
+                        }
+                    )
+                    .clickable(
+                        role = Role.Button,
+                        onClickLabel = if (isEditing) "Update alarm" else "Set alarm"
+                    ) {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                             view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
                         } else {
@@ -758,8 +748,8 @@ fun PolarDial(
                         }
                         onArmDial()
                     },
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally)
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
             ) {
                 Icon(
                     imageVector = when {
@@ -767,16 +757,18 @@ fun PolarDial(
                         armFeedbackIsWarning -> Icons.Rounded.Info
                         else -> Icons.Rounded.Check
                     },
-                    contentDescription = "Set alarm",
+                    contentDescription = null,
                     tint = setFg,
-                    modifier = Modifier.size(15.dp)
+                    modifier = Modifier.size(if (hubSize >= 122.dp) 22.dp else 19.dp)
                 )
+                Spacer(modifier = Modifier.height(3.dp))
                 Text(
                     text = setLabel,
                     style = TextStyle(
                         fontFamily = FontFamily.SansSerif,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = if (hubSize >= 122.dp) 15.sp else 13.5.sp,
+                        lineHeight = 17.sp,
                         fontFeatureSettings = "tnum",
                         platformStyle = noFontPad
                     ),
@@ -784,6 +776,23 @@ fun PolarDial(
                     softWrap = false,
                     color = setFg
                 )
+                if (setSubLabel != null) {
+                    Spacer(modifier = Modifier.height(1.dp))
+                    Text(
+                        text = setSubLabel,
+                        style = TextStyle(
+                            fontFamily = FontFamily.SansSerif,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 10.5.sp,
+                            lineHeight = 12.sp,
+                            fontFeatureSettings = "tnum",
+                            platformStyle = noFontPad
+                        ),
+                        maxLines = 1,
+                        softWrap = false,
+                        color = setFg.copy(alpha = 0.86f)
+                    )
+                }
             }
         }
     }

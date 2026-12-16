@@ -127,13 +127,24 @@ import java.util.Calendar
 import kotlin.math.roundToInt
 
 private val DialStateSaver = listSaver<DialState, Any>(
-    save = { state -> listOf(state.startMin, state.durationMin, state.intervalMin, state.label) },
+    save = { state ->
+        listOf(
+            state.startMin,
+            state.durationMin,
+            state.intervalMin,
+            state.label,
+            state.repeatDays.toList()
+        )
+    },
     restore = { raw ->
+        @Suppress("UNCHECKED_CAST")
+        val savedDays = (raw.getOrNull(4) as? List<Int>)?.toSet() ?: emptySet()
         DialState(
             startMin = raw[0] as Int,
             durationMin = raw[1] as Int,
             intervalMin = raw[2] as Int,
             label = raw[3] as String,
+            repeatDays = savedDays,
             gesture = DialGestureMode.IDLE
         )
     }
@@ -145,7 +156,8 @@ private data class PendingOverlapConflict(
     val overlappingClusters: List<AlarmCluster>,
     val collidingMinutes: Set<Int>,
     val editingClusterId: Long? = null,
-    val label: String = ""
+    val label: String = "",
+    val repeatDays: Set<Int> = emptySet()
 )
 
 @Composable
@@ -225,6 +237,13 @@ fun BurstApp(
     var presetsInitialSlot by rememberSaveable { mutableIntStateOf(0) }
     var pendingOverlap by remember { mutableStateOf<PendingOverlapConflict?>(null) }
     var editingClusterId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var presetPulseKey by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(currentDestination) {
+        if (currentDestination != BurstDestination.ALARMS && editingClusterId != null) {
+            editingClusterId = null
+        }
+    }
 
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -347,6 +366,12 @@ fun BurstApp(
     val is24Hour = LocalIs24Hour.current
     val activeClusters = clusters.filter { !it.isArchived }
     val archivedClusters = clusters.filter { it.isArchived }
+    val armedPresetKeys = remember(activeClusters) {
+        activeClusters
+            .filter { it.isEnabled && it.enabledCount > 0 }
+            .map { "${it.startTimeMinutes}:${it.instances.size}:${it.intervalMinutes}" }
+            .toSet()
+    }
     val editingCluster = editingClusterId?.let { id -> activeClusters.find { it.id == id } }
     val editingSummary = editingCluster?.let { c ->
         if (c.isBurst) {
@@ -491,6 +516,8 @@ fun BurstApp(
                                 },
                                 onFixPermission = handleFixPermission,
                                 presetSlots = presetSlots,
+                                armedPresetKeys = armedPresetKeys,
+                                presetPulseKey = presetPulseKey,
                                 onDialStateChange = { dialState = it },
                                 onToggleAmPm = {
                                     dialState = dialState.copy(
@@ -518,11 +545,6 @@ fun BurstApp(
                                     val newDur = (nextCount - 1) * dialState.intervalMin
                                     dialState = dialState.copy(durationMin = newDur)
                                 },
-                                onNudgeStart = { delta ->
-                                    dialState = dialState.copy(
-                                        startMin = PolarDialMath.mod1440(dialState.startMin + delta)
-                                    )
-                                },
                                 onArmDial = {
                                     val alarmMins = PolarDialMath.computeClusterAlarms(
                                         dialState.startMin,
@@ -535,7 +557,7 @@ fun BurstApp(
                                         val overlapping = activeClusters.filter { existing ->
                                             existing.id != activeEdit.id &&
                                                 existing.isEnabled &&
-                                                PolarDialMath.repeatDaysCanCollide(existing.repeatDays, activeEdit.repeatDays) &&
+                                                PolarDialMath.repeatDaysCanCollide(existing.repeatDays, dialState.repeatDays) &&
                                                 PolarDialMath.burstsOverlap(
                                                     existing.instances.filter { it.isEnabled }.map { it.minuteOfDay },
                                                     alarmMins
@@ -553,14 +575,18 @@ fun BurstApp(
                                                 intervalMin = dialState.intervalMin,
                                                 overlappingClusters = overlapping,
                                                 collidingMinutes = collisions,
-                                                editingClusterId = activeEdit.id
+                                                editingClusterId = activeEdit.id,
+                                                label = dialState.label,
+                                                repeatDays = dialState.repeatDays
                                             )
                                         } else {
                                             viewModel.updateClusterSchedule(
                                                 clusterId = activeEdit.id,
                                                 startMin = alarmMins.first(),
                                                 intervalMin = dialState.intervalMin,
-                                                minutes = alarmMins
+                                                minutes = alarmMins,
+                                                repeatDays = dialState.repeatDays,
+                                                label = dialState.label
                                             )
                                             editingClusterId = null
                                             val label = "Updated"
@@ -576,7 +602,8 @@ fun BurstApp(
                                     val exactMatch = activeClusters.find { existing ->
                                         existing.startTimeMinutes == alarmMins.first() &&
                                             existing.intervalMinutes == dialState.intervalMin &&
-                                            existing.instances.size == alarmMins.size
+                                            existing.instances.size == alarmMins.size &&
+                                            existing.repeatDays == dialState.repeatDays
                                     }
                                     when {
                                         exactMatch != null && exactMatch.isEnabled -> {
@@ -607,7 +634,7 @@ fun BurstApp(
                                             // Check for overlap against any enabled active cluster (T6 + repeatDays aware)
                                             val overlapping = activeClusters.filter { existing ->
                                                 existing.isEnabled &&
-                                                    PolarDialMath.repeatDaysCanCollide(existing.repeatDays, emptySet()) &&
+                                                    PolarDialMath.repeatDaysCanCollide(existing.repeatDays, dialState.repeatDays) &&
                                                     PolarDialMath.burstsOverlap(
                                                         existing.instances.filter { it.isEnabled }.map { it.minuteOfDay },
                                                         alarmMins
@@ -625,14 +652,16 @@ fun BurstApp(
                                                     intervalMin = dialState.intervalMin,
                                                     overlappingClusters = overlapping,
                                                     collidingMinutes = collisions,
-                                                    label = dialState.label
+                                                    label = dialState.label,
+                                                    repeatDays = dialState.repeatDays
                                                 )
                                             } else {
                                                 viewModel.armNewCluster(
                                                     startMin = alarmMins.first(),
                                                     intervalMin = dialState.intervalMin,
                                                     minutes = alarmMins,
-                                                    label = dialState.label
+                                                    label = dialState.label,
+                                                    repeatDays = dialState.repeatDays
                                                 )
                                                 val label = if (alarmMins.size == 1) "Alarm Set" else "${alarmMins.size} Alarms Set"
                                                 scope.launch {
@@ -647,14 +676,17 @@ fun BurstApp(
                                     }
                                 },
                                 onApplyPreset = { preset ->
-                                    // T1: Load preset onto dial and wait for user to confirm with Arm
+                                    // Load preset onto dial (exit any edit mode) and pulse the Set CTA
+                                    editingClusterId = null
+                                    presetPulseKey += 1
                                     val clampedCount = preset.count.coerceAtMost(maxBurstAlarms)
                                     val newDur = (clampedCount - 1).coerceAtLeast(0) * preset.intervalMinutes
                                     dialState = dialState.copy(
                                         startMin = preset.startTimeMinutes,
                                         intervalMin = preset.intervalMinutes,
                                         durationMin = newDur,
-                                        label = preset.label
+                                        label = preset.label,
+                                        repeatDays = emptySet()
                                     )
                                 },
                                 onTogglePinPresetSlot = { slotIdx ->
@@ -696,6 +728,9 @@ fun BurstApp(
                                             onUpdateClusterTime = { clusterId, newStartMin ->
                                                 clusters.find { it.id == clusterId }?.let { viewModel.updateClusterTime(it, newStartMin) }
                                             },
+                                            onUpdateClusterLabel = { clusterId, newLabel ->
+                                                viewModel.updateClusterLabel(clusterId, newLabel)
+                                            },
                                             onEditOnDial = { id ->
                                                 val target = clusters.find { it.id == id } ?: return@ActiveBurstsCompanionPane
                                                 val count = target.instances.size.coerceAtMost(maxBurstAlarms)
@@ -704,7 +739,9 @@ fun BurstApp(
                                                 dialState = dialState.copy(
                                                     startMin = target.firstMinute,
                                                     intervalMin = target.intervalMinutes,
-                                                    durationMin = newDur
+                                                    durationMin = newDur,
+                                                    label = target.label,
+                                                    repeatDays = target.repeatDays
                                                 )
                                             },
                                             onArchiveCluster = { id -> viewModel.archiveCluster(id) },
@@ -825,6 +862,9 @@ fun BurstApp(
             onUpdateClusterTime = { clusterId, newStartMin ->
                 clusters.find { it.id == clusterId }?.let { viewModel.updateClusterTime(it, newStartMin) }
             },
+            onUpdateClusterLabel = { clusterId, newLabel ->
+                viewModel.updateClusterLabel(clusterId, newLabel)
+            },
             onEditOnDial = { id ->
                 val target = clusters.find { it.id == id } ?: return@BurstsSheet
                 val count = target.instances.size.coerceAtMost(maxBurstAlarms)
@@ -833,7 +873,9 @@ fun BurstApp(
                 dialState = dialState.copy(
                     startMin = target.firstMinute,
                     intervalMin = target.intervalMinutes,
-                    durationMin = newDur
+                    durationMin = newDur,
+                    label = target.label,
+                    repeatDays = target.repeatDays
                 )
                 showBurstsSheet = false
             },
@@ -876,7 +918,9 @@ fun BurstApp(
                         startMin = overlapConflict.incomingMinutes.first(),
                         intervalMin = overlapConflict.intervalMin,
                         minutes = overlapConflict.incomingMinutes,
-                        deleteOtherIds = replaceIds
+                        deleteOtherIds = replaceIds,
+                        repeatDays = overlapConflict.repeatDays,
+                        label = overlapConflict.label
                     )
                     editingClusterId = null
                 } else {
@@ -885,7 +929,8 @@ fun BurstApp(
                         startMin = overlapConflict.incomingMinutes.first(),
                         intervalMin = overlapConflict.intervalMin,
                         minutes = overlapConflict.incomingMinutes,
-                        label = overlapConflict.label
+                        label = overlapConflict.label,
+                        repeatDays = overlapConflict.repeatDays
                     )
                 }
                 pendingOverlap = null
@@ -912,7 +957,9 @@ fun BurstApp(
                         startMin = overlapConflict.incomingMinutes.first(),
                         intervalMin = overlapConflict.intervalMin,
                         minutes = overlapConflict.incomingMinutes,
-                        enabledFlags = enabledFlags
+                        enabledFlags = enabledFlags,
+                        repeatDays = overlapConflict.repeatDays,
+                        label = overlapConflict.label
                     )
                     editingClusterId = null
                 } else {
@@ -921,7 +968,8 @@ fun BurstApp(
                         intervalMin = overlapConflict.intervalMin,
                         minutes = overlapConflict.incomingMinutes,
                         enabledFlags = enabledFlags,
-                        label = overlapConflict.label
+                        label = overlapConflict.label,
+                        repeatDays = overlapConflict.repeatDays
                     )
                 }
                 pendingOverlap = null

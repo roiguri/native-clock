@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -36,11 +37,14 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.Label
 import androidx.compose.material.icons.rounded.Alarm
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.TaskAlt
 import androidx.compose.material3.AlertDialog
@@ -49,12 +53,11 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -87,6 +90,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
@@ -127,6 +131,7 @@ fun BurstsSheet(
     onToggleRepeatDay: (Long, Int) -> Unit,
     onToggleCascade: (Long) -> Unit,
     onUpdateClusterTime: (Long, Int) -> Unit,
+    onUpdateClusterLabel: (Long, String) -> Unit = { _, _ -> },
     onEditOnDial: (Long) -> Unit,
     onArchiveCluster: (Long) -> Unit,
     onDeleteCluster: (Long) -> Unit,
@@ -148,6 +153,7 @@ fun BurstsSheet(
                 onToggleRepeatDay = onToggleRepeatDay,
                 onToggleCascade = onToggleCascade,
                 onUpdateClusterTime = onUpdateClusterTime,
+                onUpdateClusterLabel = onUpdateClusterLabel,
                 onEditOnDial = onEditOnDial,
                 onArchiveCluster = onArchiveCluster,
                 onDeleteCluster = onDeleteCluster,
@@ -174,6 +180,7 @@ fun BurstsSheet(
                 onToggleRepeatDay = onToggleRepeatDay,
                 onToggleCascade = onToggleCascade,
                 onUpdateClusterTime = onUpdateClusterTime,
+                onUpdateClusterLabel = onUpdateClusterLabel,
                 onEditOnDial = onEditOnDial,
                 onArchiveCluster = onArchiveCluster,
                 onDeleteCluster = onDeleteCluster,
@@ -201,6 +208,7 @@ fun ActiveBurstsCompanionPane(
     onToggleRepeatDay: (Long, Int) -> Unit,
     onToggleCascade: (Long) -> Unit,
     onUpdateClusterTime: (Long, Int) -> Unit,
+    onUpdateClusterLabel: (Long, String) -> Unit = { _, _ -> },
     onEditOnDial: (Long) -> Unit,
     onArchiveCluster: (Long) -> Unit,
     onDeleteCluster: (Long) -> Unit,
@@ -228,6 +236,7 @@ fun ActiveBurstsCompanionPane(
             onToggleRepeatDay = onToggleRepeatDay,
             onToggleCascade = onToggleCascade,
             onUpdateClusterTime = onUpdateClusterTime,
+            onUpdateClusterLabel = onUpdateClusterLabel,
             onEditOnDial = onEditOnDial,
             onArchiveCluster = onArchiveCluster,
             onDeleteCluster = onDeleteCluster,
@@ -250,6 +259,7 @@ private fun BurstsPaneBody(
     onToggleRepeatDay: (Long, Int) -> Unit,
     onToggleCascade: (Long) -> Unit,
     onUpdateClusterTime: (Long, Int) -> Unit,
+    onUpdateClusterLabel: (Long, String) -> Unit,
     onEditOnDial: (Long) -> Unit,
     onArchiveCluster: (Long) -> Unit,
     onDeleteCluster: (Long) -> Unit,
@@ -260,6 +270,7 @@ private fun BurstsPaneBody(
     // Start all active bursts collapsed by default; preserve UI state across rotation
     var expandedIds by rememberSaveable(stateSaver = LongSetSaver) { mutableStateOf(emptySet()) }
     var editingTimeClusterId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var editingLabelClusterId by rememberSaveable { mutableStateOf<Long?>(null) }
     var pendingDeleteClusterId by rememberSaveable { mutableStateOf<Long?>(null) }
     var historyOpen by rememberSaveable { mutableStateOf(false) }
 
@@ -282,7 +293,7 @@ private fun BurstsPaneBody(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = "Active Bursts",
+                        text = "Alarms",
                         fontSize = if (compact) 19.sp else 22.sp,
                         fontWeight = FontWeight.SemiBold,
                         letterSpacing = (-0.4).sp,
@@ -348,7 +359,7 @@ private fun BurstsPaneBody(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "No active bursts. Sweep the dial to arm one.",
+                            text = "No scheduled alarms. Sweep the dial to set one.",
                             fontSize = 13.5.sp,
                             color = BurstColors.OnSurfaceVariant
                         )
@@ -369,8 +380,8 @@ private fun BurstsPaneBody(
                         onToggleRepeatDay = { day -> onToggleRepeatDay(cluster.id, day) },
                         onToggleCascade = { onToggleCascade(cluster.id) },
                         onTapTime = { editingTimeClusterId = cluster.id },
+                        onTapLabel = { editingLabelClusterId = cluster.id },
                         onEditOnDial = { onEditOnDial(cluster.id) },
-                        onArchive = { onArchiveCluster(cluster.id) },
                         onDelete = { pendingDeleteClusterId = cluster.id }
                     )
                 }
@@ -426,6 +437,18 @@ private fun BurstsPaneBody(
                 editingTimeClusterId = null
             },
             onDismiss = { editingTimeClusterId = null }
+        )
+    }
+
+    val labelTargetCluster = editingLabelClusterId?.let { id -> activeClusters.find { it.id == id } }
+    if (labelTargetCluster != null) {
+        AlarmLabelDialog(
+            initialLabel = labelTargetCluster.label,
+            onConfirm = { newLabel ->
+                onUpdateClusterLabel(labelTargetCluster.id, newLabel)
+                editingLabelClusterId = null
+            },
+            onDismiss = { editingLabelClusterId = null }
         )
     }
 
@@ -1319,8 +1342,8 @@ private fun ActiveClusterCard(
     onToggleRepeatDay: (Int) -> Unit,
     onToggleCascade: () -> Unit,
     onTapTime: () -> Unit,
+    onTapLabel: () -> Unit,
     onEditOnDial: () -> Unit,
-    onArchive: () -> Unit,
     onDelete: () -> Unit
 ) {
     val is24Hour = LocalIs24Hour.current
@@ -1377,7 +1400,17 @@ private fun ActiveClusterCard(
                             Row(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(8.dp))
-                                    .clickable(onClick = onTapTime)
+                                    .then(
+                                        if (isExpanded) {
+                                            Modifier.clickable(
+                                                role = Role.Button,
+                                                onClickLabel = "Edit alarm time",
+                                                onClick = onTapTime
+                                            )
+                                        } else {
+                                            Modifier
+                                        }
+                                    )
                                     .padding(horizontal = 3.dp, vertical = 1.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -1393,12 +1426,14 @@ private fun ActiveClusterCard(
                                     ),
                                     color = BurstColors.OnSurface
                                 )
-                                Icon(
-                                    imageVector = Icons.Rounded.Edit,
-                                    contentDescription = "Edit time",
-                                    tint = BurstColors.Outline.copy(alpha = 0.7f),
-                                    modifier = Modifier.size(13.dp)
-                                )
+                                if (isExpanded) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Edit,
+                                        contentDescription = "Edit time",
+                                        tint = BurstColors.Outline.copy(alpha = 0.7f),
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                }
                             }
                             Box(
                                 modifier = Modifier
@@ -1429,7 +1464,17 @@ private fun ActiveClusterCard(
                     Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(10.dp))
-                            .clickable(onClick = onTapTime)
+                            .then(
+                                if (isExpanded) {
+                                    Modifier.clickable(
+                                        role = Role.Button,
+                                        onClickLabel = "Edit burst start time",
+                                        onClick = onTapTime
+                                    )
+                                } else {
+                                    Modifier
+                                }
+                            )
                             .padding(horizontal = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -1461,18 +1506,25 @@ private fun ActiveClusterCard(
                             ),
                             color = BurstColors.OnSurface
                         )
-                        Icon(
-                            imageVector = Icons.Rounded.Edit,
-                            contentDescription = "Edit start time",
-                            tint = BurstColors.Outline.copy(alpha = 0.7f),
-                            modifier = Modifier.size(14.dp)
-                        )
+                        if (isExpanded) {
+                            Icon(
+                                imageVector = Icons.Rounded.Edit,
+                                contentDescription = "Edit start time",
+                                tint = BurstColors.Outline.copy(alpha = 0.7f),
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
                     }
                     Spacer(modifier = Modifier.height(5.dp))
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        val burstBadgeText = if (cluster.enabledCount < cluster.instances.size) {
+                            "${cluster.enabledCount}/${cluster.instances.size} · ${cluster.intervalMinutes}m"
+                        } else {
+                            "${cluster.instances.size} × ${cluster.intervalMinutes}m"
+                        }
                         Box(
                             modifier = Modifier
                                 .clip(CircleShape)
@@ -1480,7 +1532,7 @@ private fun ActiveClusterCard(
                                 .padding(horizontal = 9.dp, vertical = 2.5.dp)
                         ) {
                             Text(
-                                text = "${cluster.enabledCount} × ${cluster.intervalMinutes}m",
+                                text = burstBadgeText,
                                 style = TextStyle(
                                     fontFamily = FontFamily.SansSerif,
                                     fontWeight = FontWeight.Medium,
@@ -1502,86 +1554,140 @@ private fun ActiveClusterCard(
                 }
             }
 
-            BurstSwitch(
-                checked = cluster.isEnabled,
-                onCheckedChange = { onToggleCluster() }
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                BurstSwitch(
+                    checked = cluster.isEnabled,
+                    onCheckedChange = { onToggleCluster() }
+                )
+                Icon(
+                    imageVector = if (isExpanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                    contentDescription = if (isExpanded) "Collapse details" else "Expand details",
+                    tint = BurstColors.Outline,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
         }
 
         AnimatedVisibility(visible = isExpanded) {
             Column(modifier = Modifier.padding(top = 16.dp)) {
                 HorizontalDivider(color = BurstColors.SurfaceLow)
-                Spacer(modifier = Modifier.height(14.dp))
 
-                // BURST TIMELINE header
-                Text(
-                    text = "BURST TIMELINE",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium,
-                    letterSpacing = 0.8.sp,
-                    color = BurstColors.Outline
-                )
+                if (cluster.isBurst) {
+                    Spacer(modifier = Modifier.height(14.dp))
 
-                Spacer(modifier = Modifier.height(10.dp))
+                    // BURST TIMELINE header
+                    Text(
+                        text = "BURST TIMELINE",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        letterSpacing = 0.8.sp,
+                        color = BurstColors.Outline
+                    )
 
-                // Stitch Clean Pill Flow (no messy borders on skipped items)
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    cluster.instances.forEachIndexed { idx, inst ->
-                        val isFinal = idx == cluster.instances.lastIndex && cluster.isBurst
-                        val chipBg = when {
-                            !inst.isEnabled -> Color.Transparent
-                            isFinal -> BurstColors.PrimaryFixed.copy(alpha = 0.50f)
-                            else -> BurstColors.SurfaceLow
-                        }
-                        val chipBorder = if (inst.isEnabled && isFinal) {
-                            BurstColors.Primary.copy(alpha = 0.22f)
-                        } else {
-                            Color.Transparent
-                        }
+                    Spacer(modifier = Modifier.height(10.dp))
 
-                        Column(
-                            modifier = Modifier
-                                .alpha(if (inst.isEnabled) 1f else 0.42f)
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(chipBg)
-                                .border(1.dp, chipBorder, RoundedCornerShape(16.dp))
-                                .clickable { onToggleInstance(inst.id) }
-                                .padding(horizontal = 12.dp, vertical = 9.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Text(
-                                text = PolarDialMath.formatTime(inst.minuteOfDay, is24Hour),
-                                style = TextStyle(
-                                    fontFamily = FontFamily.SansSerif,
-                                    fontWeight = if (isFinal && inst.isEnabled) FontWeight.SemiBold else FontWeight.Medium,
-                                    fontSize = 12.sp,
-                                    fontFeatureSettings = "tnum",
-                                    textDecoration = if (inst.isEnabled) TextDecoration.None else TextDecoration.LineThrough
-                                ),
-                                color = when {
-                                    !inst.isEnabled -> BurstColors.Outline
-                                    isFinal -> BurstColors.OnPrimaryFixedVariant
-                                    else -> BurstColors.OnSurface
-                                }
-                            )
-                            Spacer(modifier = Modifier.height(5.dp))
-                            Box(
+                    // Stitch Clean Pill Flow (no messy borders on skipped items)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        cluster.instances.forEachIndexed { idx, inst ->
+                            val isFinal = idx == cluster.instances.lastIndex && cluster.isBurst
+                            val chipBg = when {
+                                !inst.isEnabled -> Color.Transparent
+                                isFinal -> BurstColors.PrimaryFixed.copy(alpha = 0.50f)
+                                else -> BurstColors.SurfaceLow
+                            }
+                            val chipBorder = if (inst.isEnabled && isFinal) {
+                                BurstColors.Primary.copy(alpha = 0.22f)
+                            } else {
+                                Color.Transparent
+                            }
+
+                            Column(
                                 modifier = Modifier
-                                    .size(5.5.dp)
-                                    .clip(CircleShape)
-                                    .background(if (inst.isEnabled) BurstColors.Primary else BurstColors.SurfaceDim)
-                            )
+                                    .alpha(if (inst.isEnabled) 1f else 0.42f)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(chipBg)
+                                    .border(1.dp, chipBorder, RoundedCornerShape(16.dp))
+                                    .clickable { onToggleInstance(inst.id) }
+                                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(
+                                    text = PolarDialMath.formatTime(inst.minuteOfDay, is24Hour),
+                                    style = TextStyle(
+                                        fontFamily = FontFamily.SansSerif,
+                                        fontWeight = if (isFinal && inst.isEnabled) FontWeight.SemiBold else FontWeight.Medium,
+                                        fontSize = 12.sp,
+                                        fontFeatureSettings = "tnum",
+                                        textDecoration = if (inst.isEnabled) TextDecoration.None else TextDecoration.LineThrough
+                                    ),
+                                    color = when {
+                                        !inst.isEnabled -> BurstColors.Outline
+                                        isFinal -> BurstColors.OnPrimaryFixedVariant
+                                        else -> BurstColors.OnSurface
+                                    }
+                                )
+                                Spacer(modifier = Modifier.height(5.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .size(5.5.dp)
+                                        .clip(CircleShape)
+                                        .background(if (inst.isEnabled) BurstColors.Primary else BurstColors.SurfaceDim)
+                                )
+                            }
                         }
                     }
                 }
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // T8: Weekday Repeat Chips (Mon..Sun; empty = one-shot Today/Tomorrow)
+                // Inline Label chip
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(BurstColors.SurfaceLow)
+                        .clickable(
+                            role = Role.Button,
+                            onClickLabel = "Edit alarm label",
+                            onClick = onTapLabel
+                        )
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.Label,
+                        contentDescription = null,
+                        tint = if (cluster.label.isNotBlank()) BurstColors.Primary else BurstColors.Outline,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = cluster.label.ifBlank { "Add label" },
+                        fontSize = 13.sp,
+                        fontWeight = if (cluster.label.isNotBlank()) FontWeight.Medium else FontWeight.Normal,
+                        color = if (cluster.label.isNotBlank()) BurstColors.OnSurface else BurstColors.OnSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Icon(
+                        imageVector = Icons.Rounded.Edit,
+                        contentDescription = "Edit label",
+                        tint = BurstColors.Outline,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                // Weekday Repeat Chips (Mon..Sun; empty = one-shot Today/Tomorrow)
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1644,7 +1750,7 @@ private fun ActiveClusterCard(
                                         text = letter,
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = if (selected) Color.White else BurstColors.OnSurfaceVariant
+                                        color = if (selected) BurstColors.OnPrimary else BurstColors.OnSurfaceVariant
                                     )
                                 }
                             }
@@ -1652,18 +1758,20 @@ private fun ActiveClusterCard(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(14.dp))
+                if (cluster.isBurst) {
+                    Spacer(modifier = Modifier.height(12.dp))
 
-                // Stitch Refined Controls Footer
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+                    // Dedicated Auto-cancel rest toggle row (bursts only)
                     Row(
                         modifier = Modifier
-                            .clip(CircleShape)
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
                             .background(if (cluster.autoCancelRemaining) BurstColors.EmeraldTint else BurstColors.SurfaceLow)
+                            .border(
+                                1.dp,
+                                if (cluster.autoCancelRemaining) BurstColors.EmeraldBorder else Color.Transparent,
+                                RoundedCornerShape(14.dp)
+                            )
                             .toggleable(
                                 value = cluster.autoCancelRemaining,
                                 role = Role.Checkbox,
@@ -1672,85 +1780,98 @@ private fun ActiveClusterCard(
                                     onToggleCascade()
                                 }
                             )
-                            .padding(horizontal = 11.dp, vertical = 6.dp),
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Icon(
                             imageVector = if (cluster.autoCancelRemaining) Icons.Rounded.TaskAlt else Icons.Rounded.RadioButtonUnchecked,
                             contentDescription = null,
                             tint = if (cluster.autoCancelRemaining) BurstColors.EmeraldIcon else BurstColors.Outline,
-                            modifier = Modifier.size(14.dp)
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Cancel remaining on dismiss",
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (cluster.autoCancelRemaining) BurstColors.EmeraldInk else BurstColors.OnSurface
+                            )
+                            Text(
+                                text = "Stop later alarms in this burst once you dismiss one",
+                                fontSize = 11.sp,
+                                color = if (cluster.autoCancelRemaining) {
+                                    BurstColors.EmeraldInk.copy(alpha = 0.78f)
+                                } else {
+                                    BurstColors.OnSurfaceVariant
+                                }
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                // Clean 2-action footer: Edit on dial + Delete
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(40.dp)
+                            .clip(CircleShape)
+                            .background(BurstColors.SurfaceLow)
+                            .clickable(
+                                role = Role.Button,
+                                onClickLabel = "Edit on dial",
+                                onClick = onEditOnDial
+                            ),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Edit,
+                            contentDescription = null,
+                            tint = BurstColors.OnSurface,
+                            modifier = Modifier.size(15.dp)
                         )
                         Text(
-                            text = "Cancel rest",
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = if (cluster.autoCancelRemaining) BurstColors.EmeraldInk else BurstColors.OnSurfaceVariant
+                            text = "Edit on dial",
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = BurstColors.OnSurface
                         )
                     }
 
                     Row(
+                        modifier = Modifier
+                            .height(40.dp)
+                            .clip(CircleShape)
+                            .background(BurstColors.ErrorContainer)
+                            .clickable(
+                                role = Role.Button,
+                                onClickLabel = "Delete alarm",
+                                onClick = onDelete
+                            )
+                            .padding(horizontal = 16.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(BurstColors.SurfaceLow)
-                                .clickable(onClick = onEditOnDial)
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Edit,
-                                contentDescription = "Edit on dial",
-                                tint = BurstColors.OnSurface,
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Text(
-                                text = "Dial",
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = BurstColors.OnSurface
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .clickable(onClick = onArchive)
-                                .padding(horizontal = 9.dp, vertical = 6.dp)
-                        ) {
-                            Text(
-                                text = "Archive",
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = BurstColors.OnSurfaceVariant
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .clickable(onClick = onDelete),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(32.dp)
-                                    .clip(CircleShape)
-                                    .background(BurstColors.ErrorContainer),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.DeleteOutline,
-                                    contentDescription = "Delete alarm",
-                                    tint = BurstColors.Error,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        }
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteOutline,
+                            contentDescription = null,
+                            tint = BurstColors.Error,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "Delete",
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = BurstColors.Error
+                        )
                     }
                 }
             }
@@ -1857,5 +1978,133 @@ private fun ArchivedClusterRow(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun AlarmLabelDialog(
+    initialLabel: String,
+    onConfirm: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val useLandscapeModal = rememberUseLandscapeModalLayout()
+    var draft by rememberSaveable(initialLabel) { mutableStateOf(initialLabel) }
+
+    @Composable
+    fun LabelInputField() {
+        OutlinedTextField(
+            value = draft,
+            onValueChange = { draft = it.take(40) },
+            placeholder = {
+                Text(
+                    text = "e.g. Morning workout, Flight",
+                    color = BurstColors.OnSurfaceVariant.copy(alpha = 0.6f)
+                )
+            },
+            singleLine = true,
+            shape = RoundedCornerShape(16.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = BurstColors.Primary,
+                unfocusedBorderColor = BurstColors.SubtleHairline,
+                focusedContainerColor = BurstColors.SurfaceLowest,
+                unfocusedContainerColor = BurstColors.SurfaceLowest,
+                focusedTextColor = BurstColors.OnSurface,
+                unfocusedTextColor = BurstColors.OnSurface,
+                cursorColor = BurstColors.Primary
+            ),
+            trailingIcon = if (draft.isNotEmpty()) {
+                {
+                    IconButton(onClick = { draft = "" }) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Clear label",
+                            tint = BurstColors.OnSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            } else null,
+            keyboardOptions = KeyboardOptions(
+                capitalization = KeyboardCapitalization.Sentences,
+                imeAction = ImeAction.Done
+            ),
+            keyboardActions = KeyboardActions(onDone = { onConfirm(draft.trim()) }),
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+
+    if (useLandscapeModal) {
+        AdaptiveWideModalDialog(
+            onDismissRequest = onDismiss,
+            maxDialogWidth = 440.dp
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .imePadding()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "Alarm Label",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = BurstColors.OnSurface
+                )
+                LabelInputField()
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(onClick = onDismiss) {
+                        Text("Cancel", color = BurstColors.OnSurfaceVariant)
+                    }
+                    Button(
+                        onClick = { onConfirm(draft.trim()) },
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = BurstColors.Primary,
+                            contentColor = BurstColors.OnPrimary
+                        )
+                    ) {
+                        Text("Save", fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+    } else {
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            containerColor = BurstColors.Surface,
+            shape = RoundedCornerShape(28.dp),
+            title = {
+                Text(
+                    text = "Alarm Label",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = BurstColors.OnSurface
+                )
+            },
+            text = { LabelInputField() },
+            confirmButton = {
+                Button(
+                    onClick = { onConfirm(draft.trim()) },
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = BurstColors.Primary,
+                        contentColor = BurstColors.OnPrimary
+                    )
+                ) {
+                    Text("Save", fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismiss) {
+                    Text("Cancel", color = BurstColors.OnSurfaceVariant)
+                }
+            }
+        )
     }
 }
