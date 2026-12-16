@@ -289,7 +289,7 @@ fun PresetsSheet(
                                 Icon(
                                     imageVector = Icons.Rounded.Dialpad,
                                     contentDescription = null,
-                                    tint = BurstColors.Primary,
+                                    tint = BurstColors.OnPrimaryFixedVariant,
                                     modifier = Modifier.size(12.dp)
                                 )
                                 Text(
@@ -300,7 +300,7 @@ fun PresetsSheet(
                                         fontSize = 11.sp,
                                         fontFeatureSettings = "tnum"
                                     ),
-                                    color = BurstColors.Primary
+                                    color = BurstColors.OnPrimaryFixedVariant
                                 )
                             }
                         }
@@ -531,7 +531,7 @@ private fun PresetSlotEditorCard(
                 Icon(
                     imageVector = Icons.Rounded.Dialpad,
                     contentDescription = null,
-                    tint = BurstColors.Primary,
+                    tint = BurstColors.OnPrimaryFixedVariant,
                     modifier = Modifier.size(13.dp)
                 )
                 Text(
@@ -542,7 +542,7 @@ private fun PresetSlotEditorCard(
                         fontSize = 11.5.sp,
                         fontFeatureSettings = "tnum"
                     ),
-                    color = BurstColors.Primary
+                    color = BurstColors.OnPrimaryFixedVariant
                 )
             }
         }

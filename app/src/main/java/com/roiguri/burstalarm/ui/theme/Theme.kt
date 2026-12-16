@@ -45,18 +45,21 @@ data class BurstPalette(
     val outlineVariant: Color,
     val subtleHairline: Color,
     val primary: Color,
+    val onPrimary: Color,
     val primaryContainer: Color,
     val primaryFixed: Color,
     val primaryFixedDim: Color,
     val onPrimaryFixed: Color,
     val onPrimaryFixedVariant: Color,
     val secondary: Color,
+    val onSecondary: Color,
     val secondaryContainer: Color,
     val onSecondaryContainer: Color,
     val secondaryFixed: Color,
     val onSecondaryFixed: Color,
     val onSecondaryFixedVariant: Color,
     val tertiary: Color,
+    val onTertiary: Color,
     val tertiaryContainer: Color,
     val tertiaryFixed: Color,
     val onTertiaryFixed: Color,
@@ -86,18 +89,21 @@ private val LightBurstPalette = BurstPalette(
     outlineVariant = Color(0xFFE4BEB4),
     subtleHairline = Color(0xFFECE9E2),
     primary = Color(0xFFAC2D00),
+    onPrimary = Color(0xFFFFFFFF),
     primaryContainer = Color(0xFFD53E0B),
     primaryFixed = Color(0xFFFFDBD1),
     primaryFixedDim = Color(0xFFFFB5A0),
     onPrimaryFixed = Color(0xFF3B0900),
     onPrimaryFixedVariant = Color(0xFF872100),
     secondary = Color(0xFF805600),
+    onSecondary = Color(0xFFFFFFFF),
     secondaryContainer = Color(0xFFFDBA49),
     onSecondaryContainer = Color(0xFF704B00),
     secondaryFixed = Color(0xFFFFDDAF),
     onSecondaryFixed = Color(0xFF281800),
     onSecondaryFixedVariant = Color(0xFF614000),
     tertiary = Color(0xFF336273),
+    onTertiary = Color(0xFFFFFFFF),
     tertiaryContainer = Color(0xFF4C7B8D),
     tertiaryFixed = Color(0xFFBAEAFE),
     onTertiaryFixed = Color(0xFF001F29),
@@ -114,31 +120,34 @@ private val LightBurstPalette = BurstPalette(
 )
 
 private val DarkBurstPalette = BurstPalette(
-    surface = Color(0xFF141312),
-    surfaceLowest = Color(0xFF1E1C1A),
-    surfaceLow = Color(0xFF252220),
-    surfaceContainer = Color(0xFF2B2826),
-    surfaceHigh = Color(0xFF332F2C),
-    surfaceHighest = Color(0xFF3D3835),
-    surfaceDim = Color(0xFF4E4844),
+    surface = Color(0xFF11100F),
+    surfaceLowest = Color(0xFF1D1B19),
+    surfaceLow = Color(0xFF262321),
+    surfaceContainer = Color(0xFF2D2A27),
+    surfaceHigh = Color(0xFF36322E),
+    surfaceHighest = Color(0xFF403B37),
+    surfaceDim = Color(0xFF524B46),
     onSurface = Color(0xFFF3EFEA),
     onSurfaceVariant = Color(0xFFCBBDB6),
-    outline = Color(0xFF9E8D85),
-    outlineVariant = Color(0xFF4E3F39),
-    subtleHairline = Color(0xFF2F2B28),
+    outline = Color(0xFFA99A92),
+    outlineVariant = Color(0xFF53443E),
+    subtleHairline = Color(0xFF403A36),
     primary = Color(0xFFE04819),
+    onPrimary = Color(0xFFFFFFFF),
     primaryContainer = Color(0xFFFF6E40),
     primaryFixed = Color(0xFF4A1B0D),
     primaryFixedDim = Color(0xFF6B2611),
     onPrimaryFixed = Color(0xFFFFDBD1),
     onPrimaryFixedVariant = Color(0xFFFFB5A0),
     secondary = Color(0xFFFFB948),
+    onSecondary = Color(0xFF281800),
     secondaryContainer = Color(0xFFC4841D),
     onSecondaryContainer = Color(0xFFFFE5B8),
     secondaryFixed = Color(0xFF3F2D0E),
     onSecondaryFixed = Color(0xFFFFDDAF),
     onSecondaryFixedVariant = Color(0xFFE6BE7E),
     tertiary = Color(0xFF6BC2DF),
+    onTertiary = Color(0xFF001F29),
     tertiaryContainer = Color(0xFF265061),
     tertiaryFixed = Color(0xFF1B3A47),
     onTertiaryFixed = Color(0xFFBAEAFE),
@@ -183,6 +192,7 @@ object BurstColors {
     val SubtleHairline: Color @Composable @ReadOnlyComposable get() = LocalBurstPalette.current.subtleHairline
 
     val Primary: Color @Composable @ReadOnlyComposable get() = LocalBurstPalette.current.primary
+    val OnPrimary: Color @Composable @ReadOnlyComposable get() = LocalBurstPalette.current.onPrimary
     val PrimaryContainer: Color @Composable @ReadOnlyComposable get() = LocalBurstPalette.current.primaryContainer
     val PrimaryFixed: Color @Composable @ReadOnlyComposable get() = LocalBurstPalette.current.primaryFixed
     val PrimaryFixedDim: Color @Composable @ReadOnlyComposable get() = LocalBurstPalette.current.primaryFixedDim
@@ -190,6 +200,7 @@ object BurstColors {
     val OnPrimaryFixedVariant: Color @Composable @ReadOnlyComposable get() = LocalBurstPalette.current.onPrimaryFixedVariant
 
     val Secondary: Color @Composable @ReadOnlyComposable get() = LocalBurstPalette.current.secondary
+    val OnSecondary: Color @Composable @ReadOnlyComposable get() = LocalBurstPalette.current.onSecondary
     val SecondaryContainer: Color @Composable @ReadOnlyComposable get() = LocalBurstPalette.current.secondaryContainer
     val OnSecondaryContainer: Color @Composable @ReadOnlyComposable get() = LocalBurstPalette.current.onSecondaryContainer
     val SecondaryFixed: Color @Composable @ReadOnlyComposable get() = LocalBurstPalette.current.secondaryFixed
@@ -197,6 +208,7 @@ object BurstColors {
     val OnSecondaryFixedVariant: Color @Composable @ReadOnlyComposable get() = LocalBurstPalette.current.onSecondaryFixedVariant
 
     val Tertiary: Color @Composable @ReadOnlyComposable get() = LocalBurstPalette.current.tertiary
+    val OnTertiary: Color @Composable @ReadOnlyComposable get() = LocalBurstPalette.current.onTertiary
     val TertiaryContainer: Color @Composable @ReadOnlyComposable get() = LocalBurstPalette.current.tertiaryContainer
     val TertiaryFixed: Color @Composable @ReadOnlyComposable get() = LocalBurstPalette.current.tertiaryFixed
     val OnTertiaryFixed: Color @Composable @ReadOnlyComposable get() = LocalBurstPalette.current.onTertiaryFixed
@@ -217,15 +229,15 @@ object BurstColors {
 
 private val HorologicalExpressiveLightColors = lightColorScheme(
     primary = LightBurstPalette.primary,
-    onPrimary = Color.White,
+    onPrimary = LightBurstPalette.onPrimary,
     primaryContainer = LightBurstPalette.primaryContainer,
     onPrimaryContainer = Color(0xFFFFFBFF),
     secondary = LightBurstPalette.secondary,
-    onSecondary = Color.White,
+    onSecondary = LightBurstPalette.onSecondary,
     secondaryContainer = LightBurstPalette.secondaryContainer,
     onSecondaryContainer = LightBurstPalette.onSecondaryContainer,
     tertiary = LightBurstPalette.tertiary,
-    onTertiary = Color.White,
+    onTertiary = LightBurstPalette.onTertiary,
     tertiaryContainer = LightBurstPalette.tertiaryContainer,
     onTertiaryContainer = Color(0xFFFAFDFF),
     background = LightBurstPalette.surface,
@@ -248,15 +260,15 @@ private val HorologicalExpressiveLightColors = lightColorScheme(
 
 private val HorologicalExpressiveDarkColors = darkColorScheme(
     primary = DarkBurstPalette.primary,
-    onPrimary = Color.White,
+    onPrimary = DarkBurstPalette.onPrimary,
     primaryContainer = DarkBurstPalette.primaryContainer,
     onPrimaryContainer = Color(0xFF1A0600),
     secondary = DarkBurstPalette.secondary,
-    onSecondary = Color(0xFF281800),
+    onSecondary = DarkBurstPalette.onSecondary,
     secondaryContainer = DarkBurstPalette.secondaryContainer,
     onSecondaryContainer = DarkBurstPalette.onSecondaryContainer,
     tertiary = DarkBurstPalette.tertiary,
-    onTertiary = Color(0xFF001F29),
+    onTertiary = DarkBurstPalette.onTertiary,
     tertiaryContainer = DarkBurstPalette.tertiaryContainer,
     onTertiaryContainer = DarkBurstPalette.onTertiaryFixed,
     background = DarkBurstPalette.surface,

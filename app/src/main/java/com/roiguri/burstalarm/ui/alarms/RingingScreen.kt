@@ -799,7 +799,7 @@ private fun RingingStatusHeader(
             Icon(
                 imageVector = Icons.Rounded.WarningAmber,
                 contentDescription = null,
-                tint = BurstColors.Primary,
+                tint = BurstColors.OnPrimaryFixedVariant,
                 modifier = Modifier.size(16.dp)
             )
             Spacer(modifier = Modifier.width(6.dp))
@@ -808,7 +808,7 @@ private fun RingingStatusHeader(
                 fontSize = 11.5.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 1.1.sp,
-                color = BurstColors.Primary,
+                color = BurstColors.OnPrimaryFixed,
                 maxLines = 1
             )
         }

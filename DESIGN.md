@@ -20,23 +20,23 @@ Never hardcode hex colors in screens or components. Always consume `BurstColors.
 ### Neutral Surfaces & Ink
 | Token | Light | Dark | Usage |
 | :--- | :--- | :--- | :--- |
-| `Surface` | `#FAF9F7` | `#141312` | App canvas, modal sheet & dialog background |
-| `SurfaceLowest` | `#FFFFFF` | `#1E1C1A` | Primary grouped cards (`BurstSectionCard`), elevated tiles |
-| `SurfaceLow` | `#F4F3F1` | `#252220` | Segmented control track, circular icon badges, subtle wells |
-| `SurfaceContainer` | `#EFEEEC` | `#2B2826` | Secondary pill buttons (`Keep both`, tonal buttons) |
-| `SurfaceHigh` | `#E9E8E6` | `#332F2C` | `Done` pill buttons, active tonal chips |
-| `SurfaceHighest` | `#E3E2E0` | `#3D3835` | Unchecked switch track, inactive controls |
+| `Surface` | `#FAF9F7` | `#11100F` | App canvas, modal sheet & dialog background |
+| `SurfaceLowest` | `#FFFFFF` | `#1D1B19` | Primary grouped cards (`BurstSectionCard`), elevated tiles |
+| `SurfaceLow` | `#F4F3F1` | `#262321` | Segmented control track, circular icon badges, subtle wells |
+| `SurfaceContainer` | `#EFEEEC` | `#2D2A27` | Secondary pill buttons (`Keep both`, tonal buttons) |
+| `SurfaceHigh` | `#E9E8E6` | `#36322E` | `Done` pill buttons, active tonal chips |
+| `SurfaceHighest` | `#E3E2E0` | `#403B37` | Unchecked switch track, inactive controls |
 | `OnSurface` | `#1A1C1B` | `#F3EFEA` | Primary text, headings, clock numerals |
 | `OnSurfaceVariant` | `#5B4139` | `#CBBDB6` | Secondary copy, subtitles, inactive segment labels |
-| `Outline` | `#8F7068` | `#9E8D85` | Section labels (`ALARMS`, `DISPLAY`), chevrons, muted captions |
-| `SubtleHairline` | `#ECE9E2` | `#2F2B28` | `1.dp` card borders, `0.75.dp` inset & header dividers |
+| `Outline` | `#8F7068` | `#A99A92` | Section labels (`ALARMS`, `DISPLAY`), chevrons, muted captions |
+| `SubtleHairline` | `#ECE9E2` | `#403A36` | `1.dp` card borders, `0.75.dp` inset & header dividers |
 
 ### Semantic Accents
 | Role | Tokens | Light / Dark Primary | Usage |
 | :--- | :--- | :--- | :--- |
-| **Primary (Ember)** | `Primary`, `PrimaryContainer`, `PrimaryFixed`, `OnPrimaryFixed` | `#AC2D00` / `#E04819` | Primary CTAs, active segmented pills, checked switches, active dial arc, warning highlights |
-| **Secondary (Amber)** | `Secondary`, `SecondaryContainer`, `SecondaryFixed`, `DialDayTrack` | `#805600` / `#FFB948` | Daytime track, burst accents, secondary highlights |
-| **Tertiary (Slate)** | `Tertiary`, `TertiaryContainer`, `TertiaryFixed` | `#336273` / `#6BC2DF` | Cool accents, informational highlights |
+| **Primary (Ember)** | `Primary`, `OnPrimary`, `PrimaryContainer`, `PrimaryFixed`, `OnPrimaryFixed`, `OnPrimaryFixedVariant` | `#AC2D00` / `#E04819` | Primary CTAs, active segmented pills, checked switches, active dial arc; use `OnPrimaryFixedVariant` for text/icons inside `PrimaryFixed` containers |
+| **Secondary (Amber)** | `Secondary`, `OnSecondary`, `SecondaryContainer`, `SecondaryFixed`, `DialDayTrack` | `#805600` / `#FFB948` | Daytime track, burst accents, PREP phase; always use `OnSecondary` on filled `Secondary` surfaces |
+| **Tertiary (Slate)** | `Tertiary`, `OnTertiary`, `TertiaryContainer`, `TertiaryFixed` | `#336273` / `#6BC2DF` | Cool accents, REST phase; always use `OnTertiary` on filled `Tertiary` surfaces |
 | **Emerald (Ready)** | `EmeraldTint`, `EmeraldBorder`, `EmeraldInk`, `EmeraldIcon` | `#059669` / `#34D399` | Positive status ("All set", armed confirmation) |
 | **Error (Destructive)** | `Error`, `OnError`, `ErrorContainer` | `#BA1A1A` / `#FFB4AB` | Destructive confirmation buttons, validation errors, delete icon badges |
 

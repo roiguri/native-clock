@@ -162,6 +162,12 @@ fun WorkoutDirectEditDialog(
         WorkoutTileField.PREP -> BurstColors.Secondary
         WorkoutTileField.SETS, WorkoutTileField.CYCLES -> BurstColors.Primary
     }
+    val onAccentColor = when (field) {
+        WorkoutTileField.WORK -> BurstColors.OnPrimary
+        WorkoutTileField.REST, WorkoutTileField.CYCLE_REST -> BurstColors.OnTertiary
+        WorkoutTileField.PREP -> BurstColors.OnSecondary
+        WorkoutTileField.SETS, WorkoutTileField.CYCLES -> BurstColors.OnPrimary
+    }
     val accentTint = when (field) {
         WorkoutTileField.WORK -> BurstColors.PrimaryFixed
         WorkoutTileField.REST, WorkoutTileField.CYCLE_REST -> BurstColors.TertiaryFixed
@@ -194,8 +200,8 @@ fun WorkoutDirectEditDialog(
                 val mm = padded.substring(0, 2)
                 val ss = padded.substring(2, 4)
                 val isEmpty = rawDigits.isEmpty()
-                val digitColor = if (isEmpty) BurstColors.Outline.copy(alpha = 0.55f) else BurstColors.OnSurface
-                val colonColor = if (isEmpty) BurstColors.Outline.copy(alpha = 0.45f) else BurstColors.OnSurfaceVariant
+                val digitColor = if (isEmpty) BurstColors.Outline.copy(alpha = 0.72f) else BurstColors.OnSurface
+                val colonColor = if (isEmpty) BurstColors.Outline.copy(alpha = 0.62f) else BurstColors.OnSurfaceVariant
                 val fSize = if (compact) 42.sp else 54.sp
 
                 Row(
@@ -374,7 +380,7 @@ fun WorkoutDirectEditDialog(
             shape = CircleShape,
             colors = ButtonDefaults.buttonColors(
                 containerColor = accentColor,
-                contentColor = Color.White,
+                contentColor = onAccentColor,
                 disabledContainerColor = BurstColors.SurfaceHigh,
                 disabledContentColor = BurstColors.Outline
             )
@@ -525,7 +531,7 @@ fun WorkoutExercisesSheet(
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                             letterSpacing = 0.6.sp,
-                            color = if (isFocused) BurstColors.Primary else BurstColors.OnSurfaceVariant
+                            color = if (isFocused) BurstColors.OnPrimaryFixedVariant else BurstColors.OnSurfaceVariant
                         )
                     }
                     OutlinedTextField(

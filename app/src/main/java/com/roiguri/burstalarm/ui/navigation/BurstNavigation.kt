@@ -83,7 +83,7 @@ fun BurstBottomNavigationBar(
                         )
                     },
                     colors = NavigationBarItemDefaults.colors(
-                        selectedIconColor = BurstColors.Primary,
+                        selectedIconColor = BurstColors.OnPrimaryFixedVariant,
                         selectedTextColor = BurstColors.Primary,
                         indicatorColor = BurstColors.PrimaryFixed,
                         unselectedIconColor = BurstColors.OnSurfaceVariant,
@@ -136,7 +136,7 @@ fun BurstNavigationRail(
                         )
                     },
                     colors = NavigationRailItemDefaults.colors(
-                        selectedIconColor = BurstColors.Primary,
+                        selectedIconColor = BurstColors.OnPrimaryFixedVariant,
                         selectedTextColor = BurstColors.Primary,
                         indicatorColor = BurstColors.PrimaryFixed,
                         unselectedIconColor = BurstColors.OnSurfaceVariant,

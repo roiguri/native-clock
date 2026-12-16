@@ -304,7 +304,7 @@ private fun BurstsPaneBody(
                             ),
                             maxLines = 1,
                             softWrap = false,
-                            color = BurstColors.Primary
+                            color = BurstColors.OnPrimaryFixedVariant
                         )
                     }
                 }
@@ -1487,7 +1487,7 @@ private fun ActiveClusterCard(
                                     fontSize = 11.5.sp,
                                     fontFeatureSettings = "tnum"
                                 ),
-                                color = BurstColors.Primary
+                                color = BurstColors.OnPrimaryFixedVariant
                             )
                         }
                         Text(
@@ -1564,7 +1564,7 @@ private fun ActiveClusterCard(
                                 ),
                                 color = when {
                                     !inst.isEnabled -> BurstColors.Outline
-                                    isFinal -> BurstColors.Primary
+                                    isFinal -> BurstColors.OnPrimaryFixedVariant
                                     else -> BurstColors.OnSurface
                                 }
                             )

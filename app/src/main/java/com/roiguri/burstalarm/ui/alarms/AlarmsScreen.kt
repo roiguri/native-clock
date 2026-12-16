@@ -1017,6 +1017,7 @@ private fun AlarmsStatusBanners(
             BurstColors.Secondary.copy(alpha = 0.28f)
         }
         val accentColor = if (isMuted) BurstColors.Primary else BurstColors.Secondary
+        val onAccentColor = if (isMuted) BurstColors.OnPrimary else BurstColors.OnSecondary
         val titleColor = if (isMuted) BurstColors.OnPrimaryFixed else BurstColors.OnSecondaryFixed
         val bodyColor = if (isMuted) BurstColors.OnPrimaryFixedVariant else BurstColors.OnSecondaryFixedVariant
 
@@ -1057,7 +1058,7 @@ private fun AlarmsStatusBanners(
                         text = "Raise",
                         fontSize = 10.5.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = Color.White
+                        color = onAccentColor
                     )
                 }
             }
@@ -1107,7 +1108,7 @@ private fun AlarmsStatusBanners(
                         text = "Raise",
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = Color.White
+                        color = onAccentColor
                     )
                 }
             }

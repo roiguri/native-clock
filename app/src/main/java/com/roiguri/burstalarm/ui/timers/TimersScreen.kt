@@ -803,7 +803,7 @@ private fun LabelTriggerPill(
         Icon(
             imageVector = Icons.Rounded.Label,
             contentDescription = null,
-            tint = if (hasLabel) BurstColors.Primary else BurstColors.OnSurfaceVariant,
+            tint = if (hasLabel) BurstColors.OnPrimaryFixedVariant else BurstColors.OnSurfaceVariant,
             modifier = Modifier.size(15.dp)
         )
         Text(
@@ -841,8 +841,8 @@ private fun HeroDurationDisplay(
 ) {
     val (hh, mm, ss) = TimerMath.digitsToDisplayTriple(rawDigits)
     val isEmpty = rawDigits.isEmpty()
-    val digitColor = if (isEmpty) BurstColors.Outline.copy(alpha = 0.55f) else BurstColors.OnSurface
-    val colonColor = if (isEmpty) BurstColors.Outline.copy(alpha = 0.45f) else BurstColors.OnSurfaceVariant
+    val digitColor = if (isEmpty) BurstColors.Outline.copy(alpha = 0.72f) else BurstColors.OnSurface
+    val colonColor = if (isEmpty) BurstColors.Outline.copy(alpha = 0.62f) else BurstColors.OnSurfaceVariant
     val fontSize = if (compact) 40.sp else 52.sp
     val noFontPad = remember { PlatformTextStyle(includeFontPadding = false) }
 

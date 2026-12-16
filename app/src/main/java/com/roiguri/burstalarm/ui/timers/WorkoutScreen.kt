@@ -620,7 +620,7 @@ private fun WorkoutTileGrid(
                 valueText = WorkoutMath.formatCompactDuration(config.workSec),
                 dotColor = BurstColors.Primary,
                 buttonBg = BurstColors.PrimaryFixed,
-                buttonTint = BurstColors.Primary,
+                buttonTint = BurstColors.OnPrimaryFixedVariant,
                 showTapUnderline = true,
                 clockFont = clockFont,
                 compact = compact,
@@ -1058,6 +1058,12 @@ private fun WorkoutRunnerContent(
         WorkoutPhaseType.REST, WorkoutPhaseType.CYCLE_REST -> BurstColors.Tertiary
         WorkoutPhaseType.COMPLETE -> BurstColors.EmeraldIcon
     }
+    val phaseOnAccent = when (step.phase) {
+        WorkoutPhaseType.WORK -> BurstColors.OnPrimary
+        WorkoutPhaseType.PREP -> BurstColors.OnSecondary
+        WorkoutPhaseType.REST, WorkoutPhaseType.CYCLE_REST -> BurstColors.OnTertiary
+        WorkoutPhaseType.COMPLETE -> BurstColors.OnPrimary
+    }
     val phaseTint = when (step.phase) {
         WorkoutPhaseType.WORK -> BurstColors.PrimaryFixed
         WorkoutPhaseType.PREP -> BurstColors.SecondaryFixed
@@ -1181,6 +1187,7 @@ private fun WorkoutRunnerContent(
                     WorkoutControlDock(
                         isPaused = runState.isPaused,
                         accentColor = phaseAccent,
+                        onAccentColor = phaseOnAccent,
                         onRestartSet = onRestartSet,
                         onTogglePause = { if (runState.isPaused) onResume() else onPause() },
                         onSkipPhase = onSkipPhase
@@ -1279,6 +1286,7 @@ private fun WorkoutRunnerContent(
                         WorkoutControlDock(
                             isPaused = runState.isPaused,
                             accentColor = phaseAccent,
+                            onAccentColor = phaseOnAccent,
                             onRestartSet = onRestartSet,
                             onTogglePause = { if (runState.isPaused) onResume() else onPause() },
                             onSkipPhase = onSkipPhase
@@ -1608,6 +1616,7 @@ private fun WorkoutLiveRhythmProgressRow(
 private fun WorkoutControlDock(
     isPaused: Boolean,
     accentColor: Color,
+    onAccentColor: Color,
     onRestartSet: () -> Unit,
     onTogglePause: () -> Unit,
     onSkipPhase: () -> Unit
@@ -1649,7 +1658,7 @@ private fun WorkoutControlDock(
             shape = CircleShape,
             colors = ButtonDefaults.buttonColors(
                 containerColor = accentColor,
-                contentColor = Color.White
+                contentColor = onAccentColor
             )
         ) {
             Icon(
