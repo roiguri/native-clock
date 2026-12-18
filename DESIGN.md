@@ -85,7 +85,7 @@ Always compose new screens and overlays from `com.roiguri.burstalarm.ui.designsy
 - **`BurstSectionCard`:** Uppercase tracked eyebrow header + rounded `SurfaceLowest` card with `1.dp` `SubtleHairline` border.
 - **`BurstIconBadge`:** `36.dp` (`30.dp` compact) circular tonal badge (`SurfaceLow` fill, `OnSurfaceVariant` tint by default; semantic overrides for warnings/emerald).
 - **`BurstInsetDivider`:** `0.75.dp` `SubtleHairline` divider indented cleanly past the leading icon badge.
-- **`BurstSegmentedControl<T>`:** Pill-shaped segmented selector (`SurfaceLow` track, `Primary` animated selection pill, `Role.RadioButton`, `CLOCK_TICK` haptics).
+- **`BurstSegmentedControl<T>`:** Pill-shaped segmented selector (`SurfaceLow` track, GPU-composited spring-sliding `Primary` thumb pill using `DampingRatioNoBouncy` / `StiffnessMedium`, `OnPrimary` active text, `Role.RadioButton`, `CLOCK_TICK` haptics).
 - **`BurstSwitch`:** Material 3 `Switch` pre-configured with `BurstColors` (`Primary` checked track, `SurfaceHighest` unchecked track, subtle outline).
 - **`BurstModalBottomSheet` & `BurstSheetDragHandle`:** Canonical portrait bottom sheet using Material 3 `1.5.0`'s `rememberBottomSheetState`, `BurstTokens.SheetTopShape`, clean `36×4dp` drag pill, and `WindowInsets(0)` (content handles `navigationBarsPadding()`).
 - **`BurstConfirmDialog`:** Canonical confirmation `AlertDialog` (`28.dp` radius, `BurstColors.Surface`, filled pill confirm button using `Error`/`OnError` for destructive actions or `Primary`/White otherwise, `CLOCK_TICK` haptics).
@@ -118,6 +118,15 @@ Always respect `WindowInsets.systemBars.union(WindowInsets.displayCutout)` and `
 - **Touch Targets & Semantics:** Minimum `48.dp` interactive targets (`minimumInteractiveComponentSize()`), explicit `Role` (`Role.Button`, `Role.Switch`, `Role.RadioButton`), and meaningful `contentDescription`s.
 - **Safe Destructive Actions:** Require explicit confirmation before deleting items or clearing/overwriting user-pinned data.
 - **No Demo Data on First Launch:** Empty states should be clean, calm, and actionable—never seed fake alarms/timers on fresh install.
+- **Zero-Jitter Layout Stability:** Keep fixed widths on dynamic readouts and sibling controls (hero time box, `AM/PM` segments, day/repeat pill, burst count stepper, interval pill, and dial hub subtitle) so changing values never shifts adjacent elements.
+- **Alarms UX Conventions (`AlarmsScreen`, `PolarDial`, `BurstsSheet`):**
+  - Dock the Active Alarms status bar in the bottom thumb zone (`↑` in portrait, `→` in landscape; persistent companion pane on wide tablets).
+  - Center the Hero Time (fixed-width `formatTimeShort` + edit pencil, with burst `→ endTime` & label centered directly beneath) together with the larger spring-sliding `AM/PM` (`00–11`/`12–23`) toggle.
+  - Dedicate the `PolarDial` center hub to a single circular **Set / Update** CTA with Emerald confirmation (`EmeraldTint` / `EmeraldInk` / `EmeraldBorder`); tapping anywhere on the dial ring shifts start time while preserving burst count.
+  - Preset chips share a uniform height (`56.dp` / `48.dp` compact): **Armed** = `EmeraldTint` + `EmeraldBorder` + dot; **Staged on dial** = `SurfaceLowest` + `Outline` border + hub CTA pulse; never truncate the `N× · Mm` burst spec.
+  - Pre-arming **Repeat & Label** is reachable from the tappable day pill (`Today ▾` / `Weekdays ▾`); expanded cards in the `Alarms` sheet include explicit expand chevrons, expand-first collapsed headers, inline label editing, burst-only timeline & `Cancel remaining on dismiss`, and a 2-action `Edit on dial` + `Delete` footer.
+- **Settings UX Conventions (`SettingsSheet.kt`):**
+  - Order by user priority: conditional `ACTION NEEDED` permissions card at the top **only** when permissions are missing (hidden when healthy), followed by `SOUND & VOLUME` (Alarm Sound + live hardware-synced Alarm Volume slider), `BURST BEHAVIOR` (`"I'm Up"` Button + Max Burst Alarms), `DISPLAY` (Appearance + Time Format), and a quiet `App & battery settings ›` + version footer.
 - **Multi-Screen Navigation Shell (`ui/navigation/BurstNavigation.kt`):**
   - Top-level destinations: `Alarms`, `Timers`, `Settings` (moving Settings to the bottom bar keeps top bars clean and uncluttered).
   - Portrait (`PORTRAIT_COMPACT`, `MEDIUM_CENTERED`): native Material 3 `NavigationBar` (`BurstBottomNavigationBar`) on `BurstColors.Surface` with `1.dp` top `SubtleHairline` divider, `PrimaryFixed` active pill indicator, `Primary` selected icon/label, and `CLOCK_TICK` haptics.
