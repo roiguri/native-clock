@@ -1,7 +1,10 @@
 package com.roiguri.burstalarm.ui.alarms
 
 import android.view.HapticFeedbackConstants
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -68,6 +71,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -1405,56 +1409,85 @@ private fun HalfDayPillToggle(
         is24Hour -> 52.dp
         else -> 44.dp
     }
+    val segmentHeight = if (compact) 26.dp else 30.dp
+    val segmentGap = 2.dp
+    val animatedIndex by animateFloatAsState(
+        targetValue = if (isPmStart) 1f else 0f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "halfDayIndicator"
+    )
 
-    Row(
+    Box(
         modifier = modifier
             .clip(CircleShape)
             .background(BurstColors.SurfaceLow)
             .border(1.dp, BurstColors.SubtleHairline, CircleShape)
-            .padding(3.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(2.dp)
+            .padding(3.dp)
     ) {
-        listOf(false to firstHalfLabel, true to secondHalfLabel).forEach { (pmFlag, text) ->
-            val selected = isPmStart == pmFlag
-            Box(
-                modifier = Modifier
-                    .width(segmentWidth)
-                    .clip(CircleShape)
-                    .background(if (selected) BurstColors.Primary else Color.Transparent)
-                    .selectable(
-                        selected = selected,
-                        role = Role.RadioButton,
-                        onClick = {
-                            if (!selected) {
-                                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                                onToggleAmPm()
-                            }
-                        }
-                    )
-                    .padding(vertical = if (compact) 6.dp else 8.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = text,
-                    style = TextStyle(
-                        fontFamily = FontFamily.SansSerif,
-                        fontSize = when {
-                            compact && is24Hour -> 10.5.sp
-                            is24Hour -> 11.5.sp
-                            compact -> 11.5.sp
-                            else -> 12.5.sp
-                        },
-                        lineHeight = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.3.sp,
-                        fontFeatureSettings = "tnum",
-                        platformStyle = noFontPad
-                    ),
-                    maxLines = 1,
-                    softWrap = false,
-                    color = if (selected) BurstColors.OnPrimary else BurstColors.OnSurfaceVariant
+        // Sliding active pill
+        Box(
+            modifier = Modifier
+                .width(segmentWidth)
+                .height(segmentHeight)
+                .graphicsLayer {
+                    translationX = animatedIndex * (segmentWidth + segmentGap).toPx()
+                }
+                .clip(CircleShape)
+                .background(BurstColors.Primary)
+        )
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(segmentGap)
+        ) {
+            listOf(false to firstHalfLabel, true to secondHalfLabel).forEach { (pmFlag, text) ->
+                val selected = isPmStart == pmFlag
+                val labelColor by animateColorAsState(
+                    targetValue = if (selected) BurstColors.OnPrimary else BurstColors.OnSurfaceVariant,
+                    animationSpec = tween(160),
+                    label = "halfDayText"
                 )
+                Box(
+                    modifier = Modifier
+                        .width(segmentWidth)
+                        .height(segmentHeight)
+                        .clip(CircleShape)
+                        .selectable(
+                            selected = selected,
+                            role = Role.RadioButton,
+                            onClick = {
+                                if (!selected) {
+                                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                    onToggleAmPm()
+                                }
+                            }
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = text,
+                        style = TextStyle(
+                            fontFamily = FontFamily.SansSerif,
+                            fontSize = when {
+                                compact && is24Hour -> 10.5.sp
+                                is24Hour -> 11.5.sp
+                                compact -> 11.5.sp
+                                else -> 12.5.sp
+                            },
+                            lineHeight = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.3.sp,
+                            fontFeatureSettings = "tnum",
+                            platformStyle = noFontPad
+                        ),
+                        maxLines = 1,
+                        softWrap = false,
+                        color = labelColor
+                    )
+                }
             }
         }
     }

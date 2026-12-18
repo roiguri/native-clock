@@ -807,6 +807,7 @@ fun BurstApp(
                                 themeMode = prefs.themeMode,
                                 timeFormatMode = prefs.timeFormatMode,
                                 alarmSoundTitle = prefs.alarmSoundTitle,
+                                alarmVolumeStatus = alarmVolumeStatus,
                                 permissionStatus = permissionStatus,
                                 onToggleShowImUpButton = { viewModel.setShowImUpButton(it) },
                                 onSelectMaxBurstAlarms = { newMax ->
@@ -819,7 +820,29 @@ fun BurstApp(
                                 onSelectThemeMode = { viewModel.setThemeMode(it) },
                                 onSelectTimeFormatMode = { viewModel.setTimeFormatMode(it) },
                                 onPickAlarmSound = handlePickAlarmSound,
-                                onFixPermission = handleFixPermission
+                                onSetAlarmVolume = { targetVol ->
+                                    val updated = AlarmVolumeHelper.setAlarmVolume(
+                                        context,
+                                        targetVol,
+                                        showSystemUi = false
+                                    )
+                                    alarmVolumeStatus = updated
+                                    updated
+                                },
+                                onFixNotifications = {
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasRequestedNotifRuntime) {
+                                        hasRequestedNotifRuntime = true
+                                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                    } else {
+                                        AlarmPermissionHelper.openNotificationSettings(context)
+                                    }
+                                },
+                                onFixExactAlarms = {
+                                    AlarmPermissionHelper.openExactAlarmSettings(context)
+                                },
+                                onFixFullScreenIntent = {
+                                    AlarmPermissionHelper.openFullScreenIntentSettings(context)
+                                }
                             )
                         }
                     }

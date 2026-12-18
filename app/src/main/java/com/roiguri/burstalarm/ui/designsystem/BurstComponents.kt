@@ -4,6 +4,7 @@ import android.view.HapticFeedbackConstants
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -61,6 +62,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -347,7 +349,8 @@ fun BurstInsetDivider(
 }
 
 /**
- * Pill-shaped segmented control with animated Primary highlight and tactile clock-tick haptics.
+ * Pill-shaped segmented control with a smooth spring-sliding Primary thumb indicator
+ * and tactile clock-tick haptics.
  */
 @Composable
 fun <T> BurstSegmentedControl(
@@ -358,54 +361,80 @@ fun <T> BurstSegmentedControl(
     modifier: Modifier = Modifier,
     compact: Boolean = false
 ) {
+    if (options.isEmpty()) return
     val view = LocalView.current
-    Row(
+    val outerPad = if (compact) 3.dp else 4.dp
+    val segHeight = if (compact) 30.dp else 36.dp
+    val selectedIndex = options.indexOf(selected).coerceAtLeast(0)
+    val animatedIndex by animateFloatAsState(
+        targetValue = selectedIndex.toFloat(),
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "segmentIndicatorIndex"
+    )
+
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .clip(CircleShape)
             .background(BurstColors.SurfaceLow)
             .border(BurstTokens.DividerThickness, BurstColors.SubtleHairline, CircleShape)
-            .padding(if (compact) 3.dp else 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 4.dp)
+            .padding(outerPad)
     ) {
-        options.forEach { option ->
-            val isSelected = option == selected
-            val bgColor by animateColorAsState(
-                targetValue = if (isSelected) BurstColors.Primary else Color.Transparent,
-                animationSpec = tween(durationMillis = BurstTokens.SegmentTransitionDurationMs),
-                label = "segmentBg"
-            )
-            val textColor by animateColorAsState(
-                targetValue = if (isSelected) Color.White else BurstColors.OnSurfaceVariant,
-                animationSpec = tween(durationMillis = BurstTokens.SegmentTransitionDurationMs),
-                label = "segmentText"
-            )
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(CircleShape)
-                    .background(bgColor)
-                    .selectable(
-                        selected = isSelected,
-                        role = Role.RadioButton,
-                        onClick = {
-                            if (!isSelected) {
-                                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                                onSelect(option)
-                            }
-                        }
-                    )
-                    .padding(vertical = if (compact) 6.dp else 9.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = labelFor(option),
-                    fontSize = if (compact) 12.sp else 13.sp,
-                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                    color = textColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+        val count = options.size
+        val slotWidth = maxWidth / count
+
+        // Sliding active pill indicator
+        Box(
+            modifier = Modifier
+                .width(slotWidth)
+                .height(segHeight)
+                .graphicsLayer {
+                    translationX = animatedIndex * slotWidth.toPx()
+                }
+                .clip(CircleShape)
+                .background(BurstColors.Primary)
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            options.forEach { option ->
+                val isSelected = option == selected
+                val textColor by animateColorAsState(
+                    targetValue = if (isSelected) BurstColors.OnPrimary else BurstColors.OnSurfaceVariant,
+                    animationSpec = tween(durationMillis = BurstTokens.SegmentTransitionDurationMs),
+                    label = "segmentText"
                 )
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(segHeight)
+                        .clip(CircleShape)
+                        .selectable(
+                            selected = isSelected,
+                            role = Role.RadioButton,
+                            onClick = {
+                                if (!isSelected) {
+                                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                    onSelect(option)
+                                }
+                            }
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = labelFor(option),
+                        fontSize = if (compact) 12.sp else 13.sp,
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = textColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
     }
