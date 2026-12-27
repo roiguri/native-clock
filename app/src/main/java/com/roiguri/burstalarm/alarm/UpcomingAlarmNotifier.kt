@@ -8,6 +8,8 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.app.NotificationCompat
 import com.roiguri.burstalarm.MainActivity
+import com.roiguri.burstalarm.NotificationPriorityHelper
+import com.roiguri.burstalarm.NotificationPriorityHelper.requestLiveUpdatePromotion
 import com.roiguri.burstalarm.model.AlarmCluster
 import com.roiguri.burstalarm.model.AlarmInstance
 import com.roiguri.burstalarm.ui.alarms.PolarDialMath
@@ -66,15 +68,17 @@ object UpcomingAlarmNotifier {
 
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setColor(NotificationPriorityHelper.accentColor(context))
             .setContentTitle(title)
             .setContentText(contentText)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setSilent(true)
             .setOnlyAlertOnce(true)
-            .setOngoing(false)
+            .setOngoing(true)
+            .setSortKey(NotificationPriorityHelper.SORT_UPCOMING_ALARM)
             .setContentIntent(openAppPending)
+            .requestLiveUpdatePromotion(shortCriticalText = timeText)
 
         if (isMultiRemaining) {
             val dismissBurstIntent = Intent(context, UpcomingAlarmReceiver::class.java).apply {

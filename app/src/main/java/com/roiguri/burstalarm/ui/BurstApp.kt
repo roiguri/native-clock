@@ -429,6 +429,9 @@ fun BurstApp(
             !permissionStatus.fullScreenIntentGranted -> {
                 AlarmPermissionHelper.openFullScreenIntentSettings(context)
             }
+            !permissionStatus.promotedNotificationsGranted -> {
+                AlarmPermissionHelper.openPromotedNotificationSettings(context)
+            }
         }
     }
 
@@ -842,6 +845,9 @@ fun BurstApp(
                                 },
                                 onFixFullScreenIntent = {
                                     AlarmPermissionHelper.openFullScreenIntentSettings(context)
+                                },
+                                onFixPromotedNotifications = {
+                                    AlarmPermissionHelper.openPromotedNotificationSettings(context)
                                 }
                             )
                         }

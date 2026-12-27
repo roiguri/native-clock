@@ -6,10 +6,10 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.os.Build
-import android.os.Bundle
 import androidx.core.app.NotificationCompat
 import com.roiguri.burstalarm.MainActivity
+import com.roiguri.burstalarm.NotificationPriorityHelper
+import com.roiguri.burstalarm.NotificationPriorityHelper.requestLiveUpdatePromotion
 import com.roiguri.burstalarm.model.TimerItem
 import com.roiguri.burstalarm.model.TimerMath
 import com.roiguri.burstalarm.model.TimerStatus
@@ -26,8 +26,6 @@ object ActiveTimerNotifier {
     const val CHANNEL_ID = "burst_timer_active_v1"
     private const val NOTIFICATION_ID_BASE = 9000
     private const val NOTIFICATION_ID_MAX = 9999
-    private const val EXTRA_REQUEST_PROMOTED_ONGOING = "android.requestPromotedOngoing"
-    private const val EXTRA_SHORT_CRITICAL_TEXT = "android.shortCriticalText"
 
     fun notificationId(timerId: Long): Int =
         NOTIFICATION_ID_BASE + ((timerId and 0x000003FFL).toInt()).coerceAtLeast(1)
@@ -99,25 +97,21 @@ object ActiveTimerNotifier {
         val secondaryLabel = if (isRunning) "Add 1 min" else "Delete"
         val secondaryPending = buildActionPendingIntent(context, notifId * 10 + 2, secondaryAction, timer.id)
 
-        val promotedExtras = Bundle().apply {
-            putBoolean(EXTRA_REQUEST_PROMOTED_ONGOING, true)
-            if (!isRunning) {
-                putString(EXTRA_SHORT_CRITICAL_TEXT, TimerMath.formatCountdown(remainingMs))
-            }
-        }
-
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setColor(NotificationPriorityHelper.accentColor(context))
             .setContentTitle(title)
             .setContentText(contentText)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setSilent(true)
             .setOnlyAlertOnce(true)
             .setOngoing(true)
+            .setSortKey(NotificationPriorityHelper.SORT_ACTIVE_TIMER)
             .setContentIntent(openAppPending)
-            .addExtras(promotedExtras)
+            .requestLiveUpdatePromotion(
+                shortCriticalText = if (!isRunning) TimerMath.formatCountdown(remainingMs) else null
+            )
             .addAction(0, if (isRunning) "Pause" else "Resume", togglePending)
             .addAction(0, secondaryLabel, secondaryPending)
 

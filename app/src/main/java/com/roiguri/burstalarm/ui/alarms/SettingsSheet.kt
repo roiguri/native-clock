@@ -100,6 +100,7 @@ fun SettingsScreen(
     onFixNotifications: () -> Unit,
     onFixExactAlarms: () -> Unit,
     onFixFullScreenIntent: () -> Unit,
+    onFixPromotedNotifications: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -166,7 +167,8 @@ fun SettingsScreen(
                                 compact = isCompactLandscape,
                                 onFixNotifications = onFixNotifications,
                                 onFixExactAlarms = onFixExactAlarms,
-                                onFixFullScreenIntent = onFixFullScreenIntent
+                                onFixFullScreenIntent = onFixFullScreenIntent,
+                                onFixPromotedNotifications = onFixPromotedNotifications
                             )
                         }
                         SoundVolumeSettingsSection(
@@ -250,7 +252,8 @@ fun SettingsScreen(
                             compact = false,
                             onFixNotifications = onFixNotifications,
                             onFixExactAlarms = onFixExactAlarms,
-                            onFixFullScreenIntent = onFixFullScreenIntent
+                            onFixFullScreenIntent = onFixFullScreenIntent,
+                            onFixPromotedNotifications = onFixPromotedNotifications
                         )
                     }
 
@@ -295,7 +298,8 @@ private fun MissingPermissionsSection(
     compact: Boolean,
     onFixNotifications: () -> Unit,
     onFixExactAlarms: () -> Unit,
-    onFixFullScreenIntent: () -> Unit
+    onFixFullScreenIntent: () -> Unit,
+    onFixPromotedNotifications: () -> Unit
 ) {
     val missingItems = buildList {
         if (!permissionStatus.notificationsGranted) {
@@ -306,6 +310,9 @@ private fun MissingPermissionsSection(
         }
         if (!permissionStatus.fullScreenIntentGranted) {
             add(Triple("Lock-Screen Display", "Lets ringing alarms wake and show on lock screen", onFixFullScreenIntent))
+        }
+        if (!permissionStatus.promotedNotificationsGranted) {
+            add(Triple("Live Updates", "Pins alarms and timers to the top of notifications and status bar", onFixPromotedNotifications))
         }
     }
     if (missingItems.isEmpty()) return

@@ -19,6 +19,8 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import androidx.core.app.NotificationCompat
+import com.roiguri.burstalarm.NotificationPriorityHelper
+import com.roiguri.burstalarm.NotificationPriorityHelper.requestLiveUpdatePromotion
 import com.roiguri.burstalarm.data.local.BurstDatabase
 import com.roiguri.burstalarm.data.preferences.UserPreferencesRepository
 import com.roiguri.burstalarm.model.AlarmStatus
@@ -51,6 +53,7 @@ class AlarmRingingService : Service() {
                 activeClusterId = intent.getLongExtra(AlarmIntentExtras.EXTRA_CLUSTER_ID, -1L)
                 activeInstanceId = intent.getLongExtra(AlarmIntentExtras.EXTRA_INSTANCE_ID, -1L)
                 activeInstanceIndex = intent.getIntExtra(AlarmIntentExtras.EXTRA_INSTANCE_INDEX, 0)
+                activeRingingClusterId = activeClusterId
                 val isSnooze = intent.getBooleanExtra(AlarmIntentExtras.EXTRA_IS_SNOOZE, false)
 
                 ensureNotificationChannel()
@@ -121,7 +124,8 @@ class AlarmRingingService : Service() {
                                 activeInstanceIndex,
                                 isSnooze,
                                 allowSnooze,
-                                detail
+                                detail,
+                                shortChipText = timeText
                             )
                         )
                     }
@@ -131,6 +135,7 @@ class AlarmRingingService : Service() {
             ACTION_DISMISS -> {
                 val cid = intent.getLongExtra(AlarmIntentExtras.EXTRA_CLUSTER_ID, activeClusterId)
                 val idx = intent.getIntExtra(AlarmIntentExtras.EXTRA_INSTANCE_INDEX, activeInstanceIndex)
+                activeRingingClusterId = null
                 stopAudioAndVibration()
                 broadcastCloseUi()
                 serviceScope.launch {
@@ -142,6 +147,7 @@ class AlarmRingingService : Service() {
             ACTION_IM_UP -> {
                 val cid = intent.getLongExtra(AlarmIntentExtras.EXTRA_CLUSTER_ID, activeClusterId)
                 val idx = intent.getIntExtra(AlarmIntentExtras.EXTRA_INSTANCE_INDEX, activeInstanceIndex)
+                activeRingingClusterId = null
                 stopAudioAndVibration()
                 broadcastCloseUi()
                 serviceScope.launch {
@@ -154,6 +160,7 @@ class AlarmRingingService : Service() {
                 val cid = intent.getLongExtra(AlarmIntentExtras.EXTRA_CLUSTER_ID, activeClusterId)
                 val iid = intent.getLongExtra(AlarmIntentExtras.EXTRA_INSTANCE_ID, activeInstanceId)
                 val idx = intent.getIntExtra(AlarmIntentExtras.EXTRA_INSTANCE_INDEX, activeInstanceIndex)
+                activeRingingClusterId = null
                 stopAudioAndVibration()
                 broadcastCloseUi()
                 if (cid > 0L && iid > 0L) {
@@ -344,7 +351,8 @@ class AlarmRingingService : Service() {
         instanceIndex: Int,
         isSnooze: Boolean,
         allowSnooze: Boolean,
-        subtitle: String
+        subtitle: String,
+        shortChipText: String = "Alarm"
     ): Notification {
         val fullScreenIntent = Intent(this, RingingActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -387,6 +395,7 @@ class AlarmRingingService : Service() {
 
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setColor(NotificationPriorityHelper.accentColor(this))
             .setContentTitle("Burst Alarm")
             .setContentText(subtitle)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
@@ -394,7 +403,11 @@ class AlarmRingingService : Service() {
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setOngoing(true)
             .setAutoCancel(false)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .setSortKey(NotificationPriorityHelper.SORT_RINGING_ALARM)
             .setFullScreenIntent(fullScreenPending, true)
+            .setContentIntent(fullScreenPending)
+            .requestLiveUpdatePromotion(shortCriticalText = shortChipText)
         if (allowSnooze) {
             builder.addAction(0, "Snooze +5m", snoozePending)
         }
@@ -404,6 +417,8 @@ class AlarmRingingService : Service() {
     }
 
     override fun onDestroy() {
+        activeRingingClusterId = null
+        broadcastCloseUi()
         stopAudioAndVibration()
         serviceScope.cancel()
         super.onDestroy()
@@ -418,5 +433,8 @@ class AlarmRingingService : Service() {
         const val ACTION_IM_UP = "com.roiguri.burstalarm.ACTION_IM_UP"
         const val ACTION_SNOOZE = "com.roiguri.burstalarm.ACTION_SNOOZE"
         const val ACTION_CLOSE_RINGING_UI = "com.roiguri.burstalarm.ACTION_CLOSE_RINGING_UI"
+
+        @Volatile
+        var activeRingingClusterId: Long? = null
     }
 }

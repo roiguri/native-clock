@@ -9,7 +9,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
-import android.os.Bundle
 import android.os.IBinder
 import android.os.PowerManager
 import android.os.SystemClock
@@ -18,6 +17,8 @@ import androidx.compose.runtime.Immutable
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.roiguri.burstalarm.MainActivity
+import com.roiguri.burstalarm.NotificationPriorityHelper
+import com.roiguri.burstalarm.NotificationPriorityHelper.requestLiveUpdatePromotion
 import com.roiguri.burstalarm.R
 import com.roiguri.burstalarm.data.preferences.UserPreferencesRepository
 import com.roiguri.burstalarm.data.preferences.WorkoutTemplatesCodec
@@ -365,12 +366,12 @@ class WorkoutSessionService : Service() {
             }
             return NotificationCompat.Builder(this, CHANNEL_ID)
                 .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+                .setColor(NotificationPriorityHelper.accentColor(this))
                 .setCustomContentView(completeViews)
                 .setCustomBigContentView(completeViews)
                 .setCategory(NotificationCompat.CATEGORY_ALARM)
-                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-                .setSilent(true)
                 .setAutoCancel(true)
                 .setContentIntent(openPending)
                 .build()
@@ -394,25 +395,22 @@ class WorkoutSessionService : Service() {
         val secondaryPending = if (isPaused) stopPending else buildServiceActionPi(5302, ACTION_SKIP_PHASE)
         val secondaryLabel = if (isPaused) "Stop" else "Skip"
 
-        val promotedExtras = Bundle().apply {
-            putBoolean("android.requestPromotedOngoing", true)
-            if (isPaused) {
-                putString("android.shortCriticalText", TimerMath.formatCountdown(snap.stepRemainingMs))
-            }
-        }
-
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setColor(NotificationPriorityHelper.accentColor(this))
             .setContentTitle(title)
             .setContentText(if (isPaused) "Paused · ${TimerMath.formatCountdown(snap.stepRemainingMs)} · $setCycleText" else "${config.name} · $setCycleText")
             .setCategory(NotificationCompat.CATEGORY_ALARM)
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setSilent(true)
             .setOnlyAlertOnce(true)
             .setOngoing(true)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .setSortKey(NotificationPriorityHelper.SORT_ACTIVE_WORKOUT)
             .setContentIntent(openPending)
-            .addExtras(promotedExtras)
+            .requestLiveUpdatePromotion(
+                shortCriticalText = if (isPaused) TimerMath.formatCountdown(snap.stepRemainingMs) else null
+            )
             .addAction(0, if (isPaused) "Resume" else "Pause", togglePending)
             .addAction(0, secondaryLabel, secondaryPending)
 

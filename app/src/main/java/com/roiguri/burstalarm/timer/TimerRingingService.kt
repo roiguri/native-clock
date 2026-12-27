@@ -19,6 +19,8 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import androidx.core.app.NotificationCompat
+import com.roiguri.burstalarm.NotificationPriorityHelper
+import com.roiguri.burstalarm.NotificationPriorityHelper.requestLiveUpdatePromotion
 import com.roiguri.burstalarm.data.TimerRepository
 import com.roiguri.burstalarm.data.local.BurstDatabase
 import com.roiguri.burstalarm.data.preferences.UserPreferencesRepository
@@ -45,6 +47,7 @@ class TimerRingingService : Service() {
         when (action) {
             ACTION_START_RINGING -> {
                 activeTimerId = timerId
+                activeRingingTimerId = timerId
                 val label = intent.getStringExtra(TimerIntentExtras.EXTRA_TIMER_LABEL).orEmpty()
                 ensureNotificationChannel()
                 val notification = buildNotification(timerId, label)
@@ -82,7 +85,9 @@ class TimerRingingService : Service() {
             }
 
             ACTION_DISMISS_TIMER -> {
+                activeRingingTimerId = null
                 stopAudioAndVibration()
+                broadcastCloseUi()
                 serviceScope.launch {
                     if (timerId > 0L) {
                         val repo = TimerRepository(BurstDatabase.getInstance(applicationContext).timerDao())
@@ -95,7 +100,9 @@ class TimerRingingService : Service() {
             }
 
             ACTION_ADD_ONE_MINUTE -> {
+                activeRingingTimerId = null
                 stopAudioAndVibration()
+                broadcastCloseUi()
                 serviceScope.launch {
                     if (timerId > 0L) {
                         val repo = TimerRepository(BurstDatabase.getInstance(applicationContext).timerDao())
@@ -114,10 +121,16 @@ class TimerRingingService : Service() {
     }
 
     override fun onDestroy() {
+        activeRingingTimerId = null
+        broadcastCloseUi()
         stopAudioAndVibration()
         releaseWakeLock()
         serviceScope.cancel()
         super.onDestroy()
+    }
+
+    private fun broadcastCloseUi() {
+        sendBroadcast(Intent(ACTION_CLOSE_RINGING_UI).setPackage(packageName))
     }
 
     private fun stopSelfSafely() {
@@ -181,6 +194,7 @@ class TimerRingingService : Service() {
         val title = if (label.isNotBlank()) "$label · Time's up" else "Timer finished"
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setColor(NotificationPriorityHelper.accentColor(this))
             .setContentTitle(title)
             .setContentText("Tap to open or dismiss")
             .setPriority(NotificationCompat.PRIORITY_MAX)
@@ -188,8 +202,11 @@ class TimerRingingService : Service() {
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setOngoing(true)
             .setAutoCancel(false)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .setSortKey(NotificationPriorityHelper.SORT_RINGING_TIMER)
             .setFullScreenIntent(fullScreenPi, true)
             .setContentIntent(fullScreenPi)
+            .requestLiveUpdatePromotion(shortCriticalText = "00:00")
             .addAction(0, "+1:00", addOnePi)
             .addAction(0, "Dismiss", dismissPi)
             .build()
@@ -288,5 +305,9 @@ class TimerRingingService : Service() {
         const val ACTION_START_RINGING = "com.roiguri.burstalarm.timer.START_RINGING"
         const val ACTION_DISMISS_TIMER = "com.roiguri.burstalarm.timer.DISMISS"
         const val ACTION_ADD_ONE_MINUTE = "com.roiguri.burstalarm.timer.ADD_ONE_MINUTE"
+        const val ACTION_CLOSE_RINGING_UI = "com.roiguri.burstalarm.timer.CLOSE_RINGING_UI"
+
+        @Volatile
+        var activeRingingTimerId: Long? = null
     }
 }
