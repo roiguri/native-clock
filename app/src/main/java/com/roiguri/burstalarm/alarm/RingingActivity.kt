@@ -86,6 +86,8 @@ class RingingViewModel(application: Application) : AndroidViewModel(application)
 
 class RingingActivity : ComponentActivity() {
 
+    private var receiverRegistered = false
+
     private val closeReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action == AlarmRingingService.ACTION_CLOSE_RINGING_UI) {
@@ -96,6 +98,12 @@ class RingingActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        // Never show a stale ringing screen if the alarm was already dismissed from outside the app.
+        if (AlarmRingingService.activeRingingClusterId == null) {
+            finish()
+            return
+        }
 
         setShowWhenLocked(true)
         setTurnScreenOn(true)
@@ -112,6 +120,7 @@ class RingingActivity : ComponentActivity() {
             IntentFilter(AlarmRingingService.ACTION_CLOSE_RINGING_UI),
             ContextCompat.RECEIVER_NOT_EXPORTED
         )
+        receiverRegistered = true
 
         val clusterId = intent.getLongExtra(AlarmIntentExtras.EXTRA_CLUSTER_ID, -1L)
         val instanceId = intent.getLongExtra(AlarmIntentExtras.EXTRA_INSTANCE_ID, -1L)
@@ -173,8 +182,18 @@ class RingingActivity : ComponentActivity() {
         startService(intent)
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (AlarmRingingService.activeRingingClusterId == null) {
+            finish()
+        }
+    }
+
     override fun onDestroy() {
-        runCatching { unregisterReceiver(closeReceiver) }
+        if (receiverRegistered) {
+            runCatching { unregisterReceiver(closeReceiver) }
+            receiverRegistered = false
+        }
         super.onDestroy()
     }
 }
