@@ -1,7 +1,20 @@
+import java.io.File
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.ksp)
+}
+
+val releaseSigningPropsFile = File(
+    System.getenv("BURST_SIGNING_PROPS")
+        ?: "${System.getProperty("user.home")}/.secrets/native-clock/signing.properties"
+)
+val releaseSigningProps = Properties().apply {
+    if (releaseSigningPropsFile.isFile) {
+        releaseSigningPropsFile.inputStream().use { load(it) }
+    }
 }
 
 android {
@@ -11,14 +24,33 @@ android {
     defaultConfig {
         applicationId = "com.roiguri.burstalarm"
         minSdk = 29
-        targetSdk = 35
+        targetSdk = 36
         versionCode = 3
         versionName = "0.3.0-m3"
     }
 
+    signingConfigs {
+        if (releaseSigningPropsFile.isFile) {
+            create("release") {
+                storeFile = File(releaseSigningProps.getProperty("storeFile"))
+                storePassword = releaseSigningProps.getProperty("storePassword")
+                keyAlias = releaseSigningProps.getProperty("keyAlias")
+                keyPassword = releaseSigningProps.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
+        debug {
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-debug"
+        }
         release {
-            isMinifyEnabled = false
+            if (signingConfigs.findByName("release") != null) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
